@@ -25,8 +25,11 @@ import json
 import csv
 import time
 import os
+from contextlib import suppress
 from datetime import datetime
-from PySide6.QtCore import Qt, Slot, QIODevice, QTranslator, QEventLoop
+from io import StringIO
+from pathlib import Path
+from PySide6.QtCore import Qt, Slot, QIODevice, QTranslator, QEventLoop, QSaveFile, QSettings
 from PySide6.QtWidgets import (QApplication, QMainWindow, QFileDialog, QMessageBox,
                                QDialog, QVBoxLayout, QLabel, QPushButton, QHBoxLayout,
                                QPlainTextEdit, QGroupBox, QGridLayout)
@@ -45,7 +48,18 @@ from MessageDialog  import MessageDialog
 from i18n import i18n
 from DecodeCalUlpFile import DecodeCalUlpFile
 from DiagnosticAdapter import DiagnosticAdapter
+from BluetoothAdapter import BluetoothAdapter
 from EcuKeyBruteforce import BruteforceWorker
+from Theme import set_status_style
+
+SERIAL_PORT_INTERFACES = ("serial", "bluetooth")
+RECENT_ZONE_FILES_LIMIT = 6
+RECENT_ZONE_FILES_KEY = "files/recentZoneFiles"
+
+
+def _csvRowHasData(row):
+    return any(value is not None and str(value).strip() for value in row)
+
 
 """
   - Change GUI in: PyPSADiagGUI.py
@@ -86,11 +100,11 @@ class VisioparkCalibrationDialog(QDialog):
 
         self.statusLabel = QLabel("Calibration started. Polling ECU...")
         self.statusLabel.setWordWrap(True)
-        self.statusLabel.setStyleSheet("font-size: 14px; padding: 10px;")
+        set_status_style(self.statusLabel, base_style="font-size: 14px; padding: 10px;")
         layout.addWidget(self.statusLabel)
 
         self.stepLabel = QLabel("")
-        self.stepLabel.setStyleSheet("font-size: 11px; color: gray; padding: 0 10px;")
+        self.stepLabel.setStyleSheet("font-size: 11px; padding: 0 10px;")
         layout.addWidget(self.stepLabel)
 
         # Buttons
@@ -135,7 +149,7 @@ class VisioparkCalibrationDialog(QDialog):
             self.pollTimer.stop()
             msg = "Visiopark calibration completed successfully!"
             self.statusLabel.setText(msg)
-            self.statusLabel.setStyleSheet("font-size: 14px; padding: 10px; color: green;")
+            set_status_style(self.statusLabel, "success", "font-size: 14px; padding: 10px;")
             self.writeToOutputView("[Visiopark] " + msg)
             self.cancelBtn.setText("Close")
 
@@ -144,7 +158,7 @@ class VisioparkCalibrationDialog(QDialog):
             self.pollTimer.stop()
             msg = "Visiopark calibration failed."
             self.statusLabel.setText(msg)
-            self.statusLabel.setStyleSheet("font-size: 14px; padding: 10px; color: red;")
+            set_status_style(self.statusLabel, "error", "font-size: 14px; padding: 10px;")
             self.writeToOutputView("[Visiopark] " + msg)
             self.cancelBtn.setText("Close")
 
@@ -189,7 +203,7 @@ class EcuKeyBruteforceDialog(QDialog):
         self.confirmedLabel = QLabel("0")
         self.resultLabel = QLabel("")
         self.resultLabel.setWordWrap(True)
-        self.resultLabel.setStyleSheet("font-size: 13px; padding: 4px;")
+        set_status_style(self.resultLabel, base_style="font-size: 13px; padding: 4px;")
         statusGrid.addWidget(QLabel("Candidates:"), 0, 0); statusGrid.addWidget(self.candidatesLabel, 0, 1)
         statusGrid.addWidget(QLabel("Round:"),       0, 2); statusGrid.addWidget(self.roundLabel,      0, 3)
         statusGrid.addWidget(QLabel("Rate:"),        0, 4); statusGrid.addWidget(self.rateLabel,       0, 5)
@@ -227,7 +241,7 @@ class EcuKeyBruteforceDialog(QDialog):
     def onStart(self):
         self.logEdit.clear()
         self.resultLabel.setText("")
-        self.resultLabel.setStyleSheet("font-size: 13px; padding: 4px;")
+        set_status_style(self.resultLabel, base_style="font-size: 13px; padding: 4px;")
         self.confirmed_keys = []
         self.worker = BruteforceWorker(
             self.serialController, self.tx_id, self.rx_id, self.protocol, self
@@ -289,9 +303,7 @@ class EcuKeyBruteforceDialog(QDialog):
         if confirmed:
             keys_text = ", ".join(f"{k:04X}" for k in confirmed)
             self.resultLabel.setText(f"FOUND KEY: {keys_text}")
-            self.resultLabel.setStyleSheet(
-                "font-size: 14px; padding: 4px; color: green; font-weight: bold;"
-            )
+            set_status_style(self.resultLabel, "success", "font-size: 14px; padding: 4px; font-weight: bold;")
             # Copy to clipboard for convenience
             try:
                 QGuiApplication.clipboard().setText(keys_text)
@@ -301,9 +313,7 @@ class EcuKeyBruteforceDialog(QDialog):
             self.writeToOutputView(f"[Bruteforce] FOUND KEY: {keys_text}")
         else:
             self.resultLabel.setText("No KEY found")
-            self.resultLabel.setStyleSheet(
-                "font-size: 14px; padding: 4px; color: gray;"
-            )
+            set_status_style(self.resultLabel, base_style="font-size: 14px; padding: 4px;")
 
     @staticmethod
     def _fmt_secs(s: float) -> str:
@@ -331,7 +341,14 @@ class MainWindow(QMainWindow):
     def __init__(self, app: QApplication):
         super(MainWindow, self).__init__()
         self.app = app
-        self.lang_code = "en"
+        self._csvDirectory = Path(__file__).resolve().parent / "csv"
+        self._zoneFileStem = "zones"
+        self._lastReadBackupName = None
+        self._readingZones = False
+        self._pendingReadBackupName = None
+        self.settings = QSettings("PyPSADiag", "PyPSADiag Fluent")
+        self._recentZoneFiles = self.settings.value(RECENT_ZONE_FILES_KEY, [], list)[:RECENT_ZONE_FILES_LIMIT]
+        self.lang_code = self.settings.value("appearance/language", "en", str)
         self.lang = False
         if len(sys.argv) >= 2:
             for arg in sys.argv:
@@ -358,7 +375,7 @@ class MainWindow(QMainWindow):
 
         self.addTranslators()
 
-        self.ui.setupGUI(app, self, self.scan, self.lang_code)
+        self.ui.setupGUI(app, self, self.scan, self.lang_code, self.settings)
 
         # Disable Sync Zone files with github (Still Work In Progress)
         self.ui.syncZoneFiles.setVisible(False)
@@ -372,6 +389,8 @@ class MainWindow(QMainWindow):
         self.ui.openCSVFile.clicked.connect(self.openCSVFile)
         self.ui.saveCSVFile.clicked.connect(self.saveCSVFile)
         self.ui.openZoneFile.clicked.connect(self.openZoneFile)
+        self.ui.recentZoneMenu.triggered.connect(self.openRecentZoneFile)
+        self.ui.setRecentZoneFiles(self._recentZoneFiles)
         self.ui.readZone.clicked.connect(self.readZone)
         self.ui.writeZone.clicked.connect(self.writeZone)
         self.ui.flashEcu.clicked.connect(self.flashEcu)
@@ -393,12 +412,18 @@ class MainWindow(QMainWindow):
         # Connect Other/General signals to slots
         self.ui.command.returnPressed.connect(self.sendCommand)
         self.ui.searchZoneLineEdit.textChanged.connect(self.searchZones)
-        self.ui.diagtoolTypeComboBox.currentIndexChanged.connect(self.changeDiagtoolType)
+        self.ui.portNameComboBox.activated.connect(self.rememberPortSelection)
         self.ui.languageActionGroup.triggered.connect(self.changeLanguage)
 
-        # Setup serial controller and Search for Ports
+        # Restore the selected adapter before connecting its change handler.
         self.serialController = DiagnosticAdapter(logger=self.writeToOutputView, mode="serial", simulation=self.simulation)
-        self.searchConnectPort()
+        adapter = self.ui.diagtoolTypeComboBox
+        saved_adapter = self.settings.value("connection/interface", "serial", str)
+        adapter_index = adapter.findData(saved_adapter)
+        if adapter_index >= 0:
+            adapter.setCurrentIndex(adapter_index)
+        self.changeDiagtoolType(adapter.currentIndex())
+        adapter.currentIndexChanged.connect(self.changeDiagtoolType)
 
         # Set initial button states
         self.ui.DisconnectPort.setEnabled(False)
@@ -458,43 +483,62 @@ class MainWindow(QMainWindow):
             self.lang_code = lang_code
 
         self.loadTranslator()
+        self.settings.setValue("appearance/language", self.lang_code)
         self.ui.translateGUI()
         if self.ecuObjectList is not None and not (isinstance(self.ecuObjectList, dict) and len(self.ecuObjectList) == 0):
             self.updateEcuZonesAndKeys(self.ecuObjectList)
         self.updateEcuTxRxLabel()
 
     def changeDiagtoolType(self, index):
-        self.diagtool_type = self.ui.diagtoolTypeComboBox.itemData(index)
-        if self.diagtool_type.lower() == "serial" or self.diagtool_type.lower() == "bluetooth":
-            # Arduino and Bluetooth both use COM port selection
-            self.ui.portNameComboBox.setEnabled(True)
-            self.ui.SearchConnectPort.setEnabled(True)
-            self.ui.portNameComboBox.setVisible(True)
-            self.ui.canPinsComboBox.setVisible(False)
-            self.ui.wsIpInput.setVisible(False)
-            if self.ui.portNameComboBox.count() > 0:
-                self.ui.ConnectPort.setEnabled(True)
-            else:
-                self.ui.ConnectPort.setEnabled(False)
-        elif self.diagtool_type.lower() == "vci":
-            # VCI mode - no COM port needed, show CAN pins
-            self.ui.portNameComboBox.setEnabled(False)
-            self.ui.SearchConnectPort.setEnabled(False)
-            self.ui.canPinsComboBox.setVisible(True)
-            self.ui.wsIpInput.setVisible(False)
-            self.ui.ConnectPort.setEnabled(True)
-        elif self.diagtool_type.lower() == "websocket":
-            # Websocket mode - no COM port needed, show IP input
-            self.ui.portNameComboBox.setEnabled(False)
-            self.ui.SearchConnectPort.setEnabled(False)
-            self.ui.canPinsComboBox.setVisible(False)
-            self.ui.portNameComboBox.setVisible(False)
-            self.ui.wsIpInput.setVisible(True)
-            self.ui.ConnectPort.setEnabled(True)
+        adapter = self.ui.diagtoolTypeComboBox.itemData(index)
+        if adapter is None:
+            return
+
+        self.diagtool_type = adapter
+        self.settings.setValue("connection/interface", adapter)
+        if adapter in SERIAL_PORT_INTERFACES:
+            self.refreshPorts(SerialPort.fillPortNameCombobox)
+        self.updateConnectionControls()
+
+    def updateConnectionControls(self):
+        uses_port = self.diagtool_type in SERIAL_PORT_INTERFACES
+        self.ui.portNameComboBox.setEnabled(uses_port)
+        self.ui.portNameComboBox.setVisible(uses_port)
+        self.ui.SearchConnectPort.setEnabled(uses_port)
+        self.ui.canPinsComboBox.setVisible(self.diagtool_type == "vci")
+        self.ui.wsIpInput.setVisible(self.diagtool_type == "websocket")
+        self.ui.ConnectPort.setEnabled(not uses_port or self.ui.portNameComboBox.currentIndex() >= 0)
+
+    def portDeviceName(self, index):
+        ports = self.ui.portNameComboBox
+        data = ports.itemData(index)
+        # Bluetooth discovery adds a detected baud rate to the device name.
+        return data.rsplit(":", 1)[0] if data else ports.itemText(index)
+
+    def refreshPorts(self, fill_ports):
+        ports = self.ui.portNameComboBox
+        saved_port = self.settings.value(f"connection/ports/{self.diagtool_type}", "", str)
+        fill_ports(ports)
+        if saved_port:
+            index = next(
+                (i for i in range(ports.count()) if self.portDeviceName(i) == saved_port),
+                -1,
+            )
+            ports.setCurrentIndex(index)
+
+    @Slot(int)
+    def rememberPortSelection(self, index):
+        if self.diagtool_type not in SERIAL_PORT_INTERFACES:
+            return
+        port = self.portDeviceName(index)
+        if port:
+            self.settings.setValue(f"connection/ports/{self.diagtool_type}", port)
+        self.ui.ConnectPort.setEnabled(bool(port))
 
     def loadTranslator(self):
         qm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "i18n", "translations", f"PyPSADiag_{self.lang_code}.qm")
-        self.translator.load(qm_path)
+        if not self.translator.load(qm_path):
+            self.lang_code = "en"
 
     # Update ECU Combobox and Zone Tree view with "new" Zone file
     def updateEcuZonesAndKeys(self, ecuObjectList: dict):
@@ -572,14 +616,22 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def searchConnectPort(self):
-        self.serialController.fillPortNameCombobox(self.ui.portNameComboBox)
-        if self.ui.portNameComboBox.count() > 0:
-            self.ui.ConnectPort.setEnabled(True)
-        else:
-            self.ui.ConnectPort.setEnabled(False)
+        if self.diagtool_type not in SERIAL_PORT_INTERFACES:
+            return
+        fill_ports = SerialPort.fillPortNameCombobox
+        if self.diagtool_type == "bluetooth" and isinstance(self.serialController.transport, BluetoothAdapter):
+            fill_ports = self.serialController.fillPortNameCombobox
+        self.refreshPorts(fill_ports)
+        self.updateConnectionControls()
 
     @Slot()
     def connectPort(self):
+        ports = self.ui.portNameComboBox
+        portName = ports.currentData() or ports.currentText()
+        if self.diagtool_type in SERIAL_PORT_INTERFACES:
+            if not portName:
+                return
+            self.rememberPortSelection(ports.currentIndex())
         self.serialController = DiagnosticAdapter(logger=self.writeToOutputView, mode=self.diagtool_type, simulation=self.simulation, ipAddress=self.ui.wsIpInput.text())
         self.setupCommunication()
 
@@ -591,7 +643,6 @@ class MainWindow(QMainWindow):
         # Give time to Close Dialog and Repaint
         QApplication.processEvents(QEventLoop.AllEvents, 1000)
 
-        portName = self.ui.portNameComboBox.currentData() or self.ui.portNameComboBox.currentText()
         error = self.serialController.open(portName, 115200)
         if error == "":
             success = self.configureCommunication()
@@ -629,11 +680,9 @@ class MainWindow(QMainWindow):
         self.serialController.close()
         self.ui.diagtoolTypeComboBox.setEnabled(True)
         self.ui.canPinsComboBox.setEnabled(True)
-        self.ui.portNameComboBox.setEnabled(True)
-        self.ui.SearchConnectPort.setEnabled(True)
-        self.ui.ConnectPort.setEnabled(True)
         self.ui.wsIpInput.setEnabled(True)
         self.ui.DisconnectPort.setEnabled(False)
+        self.updateConnectionControls()
         self.ui.disableEcoMode.setEnabled(False)
         self.ui.disableEcoModeAction.setEnabled(False)
 
@@ -674,11 +723,47 @@ class MainWindow(QMainWindow):
         else:
             self.writeToOutputView(i18n().tr("Port not open!"))
 
+    def _csvFilename(self):
+        return f"{datetime.now():%Y-%m-%d_%H-%M-%S}_{self._zoneFileStem}.csv"
+
+    def _createReadBackup(self, filename, firstRow):
+        directory = self._csvDirectory / "backups"
+        directory.mkdir(parents=True, exist_ok=True)
+        name = Path(filename)
+        path = directory / name
+        sequence = 2
+        while True:
+            try:
+                stream = path.open("x", newline="", encoding="utf-8")
+            except FileExistsError:
+                path = directory / f"{name.stem}_{sequence}{name.suffix}"
+                sequence += 1
+            else:
+                break
+        writer = csv.writer(stream)
+        try:
+            writer.writerow(firstRow)
+            stream.flush()
+        except OSError:
+            with suppress(OSError):
+                stream.close()
+            with suppress(OSError):
+                if path.stat().st_size == 0:
+                    path.unlink()
+            raise
+        return path, stream, writer
+
     def _closeReadCSV(self):
-        if self.stream is not None:
-            self.stream.close()
+        self._readingZones = False
+        self._pendingReadBackupName = None
+        stream = self.stream
         self.stream = None
         self.csvWriter = None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as exc:
+                self.writeToOutputView(f"{i18n().tr('Could not close the CSV backup')}: {exc}")
 
     def _resetCSVSnapshot(self):
         self._closeReadCSV()
@@ -721,7 +806,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def openCSVFile(self):
-        path = os.path.join(os.path.dirname(__file__), "csv")
+        path = str(self._csvDirectory)
         fileName = QFileDialog.getOpenFileName(self, i18n().tr("Open CSV Zone File"), path, i18n().tr("CSV Files") + "(*.csv)")
         if fileName[0] == "":
             return
@@ -729,25 +814,38 @@ class MainWindow(QMainWindow):
         self._resetCSVSnapshot()
         self._csvRows = []
         self.ui.treeView.clearZoneListValues()
-        self.ui.setFilePathInWindowsTitle(fileName[0])
+        self.ui.setCurrentCSVFile(fileName[0])
         self.fileLoaderThread.enable(fileName[0], 0)
 
     @Slot()
     def saveCSVFile(self):
-        path = os.path.join(os.path.dirname(__file__), "csv")
-        fileName = QFileDialog.getSaveFileName(self, i18n().tr("Save CSV Zone File"), path, i18n().tr("CSV Files") + "(*.csv)")
-        if fileName[0] == "":
-            return
-
         try:
             rows = self._rowsForCSVExport()
         except ValueError as exc:
             self.writeToOutputView(str(exc))
             return
-        # A manual export must not replace the live read writer or stay open.
-        with open(fileName[0], 'w', newline='', encoding='utf-8') as stream:
-            csv.writer(stream).writerows(rows)
-        self.ui.setFilePathInWindowsTitle(fileName[0])
+        if not any(_csvRowHasData(row) for row in rows):
+            self.writeToOutputView(i18n().tr("No data to save as CSV"))
+            return
+
+        path = str(self._csvDirectory / (self._lastReadBackupName or self._csvFilename()))
+        fileName = QFileDialog.getSaveFileName(self, i18n().tr("Save CSV Zone File"), path, i18n().tr("CSV Files") + "(*.csv)")
+        if fileName[0] == "":
+            return
+
+        buffer = StringIO(newline="")
+        csv.writer(buffer).writerows(rows)
+        data = buffer.getvalue().encode("utf-8")
+        export = QSaveFile(fileName[0])
+        if not export.open(QIODevice.OpenModeFlag.WriteOnly):
+            self.writeToOutputView(f"{i18n().tr('Could not save the CSV file')}: {export.errorString()}")
+            return
+        if export.write(data) != len(data):
+            export.cancelWriting()
+        if not export.commit():
+            self.writeToOutputView(f"{i18n().tr('Could not save the CSV file')}: {export.errorString()}")
+            return
+        self.ui.setCurrentCSVFile(fileName[0])
 
     def __expandEnumRefs(self, ecuObjectList: dict):
         # Expand shared enum references: a field may use "params_ref": "<name>"
@@ -779,29 +877,42 @@ class MainWindow(QMainWindow):
     @Slot()
     def openZoneFile(self):
         path = os.path.join(os.path.dirname(__file__), "json")
-        fileName = QFileDialog.getOpenFileName(self, i18n().tr("Open JSON Zone File"), path, i18n().tr("JSON Files") + "(*.json)")
-        if fileName[0] == "":
+        filename, _ = QFileDialog.getOpenFileName(self, i18n().tr("Open JSON Zone File"), path, i18n().tr("JSON Files") + "(*.json)")
+        if filename:
+            self.loadZoneFile(filename)
+
+    def openRecentZoneFile(self, action):
+        self.loadZoneFile(action.data())
+
+    def loadZoneFile(self, filename: str):
+        filename = os.path.abspath(filename)
+        try:
+            with open(filename, encoding="utf-8") as file:
+                ecuObjectList = json.load(file)
+            if not isinstance(ecuObjectList, dict) or not isinstance(ecuObjectList.get("name"), str):
+                raise ValueError(i18n().tr("Not correct JSON file"))
+            if not isinstance(ecuObjectList.get("zones", ecuObjectList.get("ecu")), dict):
+                raise ValueError(i18n().tr("Not correct JSON file"))
+
+            if "include_zone_object" in ecuObjectList:
+                includeZonePath = os.path.join(os.path.dirname(__file__), ecuObjectList["include_zone_object"])
+                if os.path.exists(includeZonePath):
+                    with open(includeZonePath, encoding="utf-8") as includeZoneFile:
+                        ecuObjectList["zones"].update(json.load(includeZoneFile))
+                else:
+                    self.writeToOutputView(i18n().tr("Include Zone file not found: ") + includeZonePath)
+
+            self.__expandEnumRefs(ecuObjectList)
+            self.updateEcuZonesAndKeys(ecuObjectList)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            self.writeToOutputView(f"{i18n().tr('Could not open zone file')} ({filename}): {exc}")
             return
-        file = open(fileName[0], 'r', encoding='utf-8')
-        jsonFile = file.read()
-        self.ecuObjectList = json.loads(jsonFile.encode("utf-8"))
-        # Do we need to include a JSON File and attach it to 'zones'
-        if "include_zone_object" in self.ecuObjectList:
-            includeZonePath = os.path.join(os.path.dirname(__file__), self.ecuObjectList["include_zone_object"])
-            if os.path.exists(includeZonePath):
-                includeZoneFile = open(includeZonePath, 'r', encoding='utf-8')
-                includeJsonFile = includeZoneFile.read()
-                includeObjectList = json.loads(includeJsonFile.encode("utf-8"))
-                self.ecuObjectList["zones"].update(includeObjectList)
-            else:
-                self.writeToOutputView(i18n().tr("Include Zone file not found: ") + includeZonePath)
 
-        # Expand any shared enum references (params_ref -> params) after the
-        # optional include so referenced lists resolve for included zones too.
-        self.__expandEnumRefs(self.ecuObjectList)
-
-        self.updateEcuZonesAndKeys(self.ecuObjectList)
-        self.ui.setFilePathInWindowsTitle("")
+        self.ecuObjectList = ecuObjectList
+        self._zoneFileStem = Path(filename).stem
+        self._lastReadBackupName = None
+        self.ui.setCurrentCSVFile("")
+        self.rememberZoneFile(filename)
 
         success = self.configureCommunication()
         if success:
@@ -819,62 +930,48 @@ class MainWindow(QMainWindow):
             self.ui.canFrameSnifferAction.setEnabled(True)
             self.updateEcuTxRxLabel()
 
+    def rememberZoneFile(self, filename: str):
+        identity = os.path.normcase(filename)
+        paths = [path for path in self._recentZoneFiles if os.path.normcase(path) != identity]
+        self._recentZoneFiles = [filename] + paths[:RECENT_ZONE_FILES_LIMIT - 1]
+        self.settings.setValue(RECENT_ZONE_FILES_KEY, self._recentZoneFiles)
+        self.ui.setRecentZoneFiles(self._recentZoneFiles)
     @Slot()
     def readZone(self):
-        if self.serialController.isOpen():
-            path = os.path.join(os.path.dirname(__file__), "csv")
-            fileName = QFileDialog.getSaveFileName(self, i18n().tr("Save CSV Zone File"), path, i18n().tr("CSV Files") + "(*.csv)")
-            if fileName[0] == "":
-                return
-
-            self._resetCSVSnapshot()
-            self._csvRows = []
-            self.ui.treeView.clearZoneListValues()
-
-            # Open CSV for writing
-            self.ui.setFilePathInWindowsTitle(fileName[0])
-            self.stream = open(fileName[0], 'w', newline='', encoding='utf-8')
-            self.csvWriter = csv.writer(self.stream)
-
-            # Disable UI to prevent interruption
-            self.setEnabled(False)
-
-            # Setup CAN_EMIT_ID
-            ecu = ">" + self.ecuObjectList["tx_id"] + ":" + self.ecuObjectList["rx_id"]
-
-            # Setup LIN_ID if present
-            lin = ""
-            if "lin_id" in self.ecuObjectList:
-                lin = "L" + self.ecuObjectList["lin_id"]
-
-            if self.ecuObjectList["protocol"] == "uds":
-                # Read Requested Zone or ALL Zones from ECU
-                if self.ui.ecuComboBox.currentIndex() == 0:
-                    self.udsCommunication.setZonesToRead(ecu, lin, self.ecuObjectList["zones"])
-                else:
-                    zone = {}
-                    zone[self.ui.ecuComboBox.currentText()] = self.ecuObjectList["zones"][self.ui.ecuComboBox.currentText()];
-                    self.udsCommunication.setZonesToRead(ecu, lin, zone)
-            elif self.ecuObjectList["protocol"] == "kwp_is":
-                # Read Requested Zone or ALL Zones from ECU
-                if self.ui.ecuComboBox.currentIndex() == 0:
-                    self.kwpisCommunication.setZonesToRead(ecu, lin, self.ecuObjectList["zones"])
-                else:
-                    zone = {}
-                    zone[self.ui.ecuComboBox.currentText()] = self.ecuObjectList["zones"][self.ui.ecuComboBox.currentText()];
-                    self.kwpisCommunication.setZonesToRead(ecu, lin, zone)
-            elif self.ecuObjectList["protocol"] == "kwp_hab":
-                # Read Requested Zone or ALL Zones from ECU
-                if self.ui.ecuComboBox.currentIndex() == 0:
-                    self.kwphabCommunication.setZonesToRead(ecu, lin, self.ecuObjectList["zones"])
-                else:
-                    zone = {}
-                    zone[self.ui.ecuComboBox.currentText()] = self.ecuObjectList["zones"][self.ui.ecuComboBox.currentText()];
-                    self.kwphabCommunication.setZonesToRead(ecu, lin, zone)
-            else:
-                self.writeToOutputView(i18n().tr("Protocol not supported yet!"))
-        else:
+        if self._readingZones:
+            return
+        if not self.serialController.isOpen():
             self.writeToOutputView(i18n().tr("Port not open!"))
+            return
+
+        reader = {
+            "uds": self.udsCommunication,
+            "kwp_is": self.kwpisCommunication,
+            "kwp_hab": self.kwphabCommunication,
+        }.get(self.ecuObjectList.get("protocol"))
+        if reader is None:
+            self.writeToOutputView(i18n().tr("Protocol not supported yet!"))
+            return
+
+        zones = self.ecuObjectList["zones"]
+        if self.ui.ecuComboBox.currentIndex() > 0:
+            zone = self.ui.ecuComboBox.currentText()
+            zones = {zone: zones[zone]}
+        ecu = ">" + self.ecuObjectList["tx_id"] + ":" + self.ecuObjectList["rx_id"]
+        lin = "L" + self.ecuObjectList["lin_id"] if "lin_id" in self.ecuObjectList else ""
+
+        self._resetCSVSnapshot()
+        self._csvRows = []
+        self.ui.treeView.clearZoneListValues()
+        self._readingZones = True
+        self._pendingReadBackupName = self._csvFilename()
+        self.setEnabled(False)
+        try:
+            reader.setZonesToRead(ecu, lin, zones)
+        except Exception as exc:
+            self._closeReadCSV()
+            self.setEnabled(True)
+            self.writeToOutputView(f"{i18n().tr('Could not start the read')}: {exc}")
 
 
     @Slot()
@@ -1007,6 +1104,7 @@ class MainWindow(QMainWindow):
             self.writeToOutputView("Wait for the active diagnostic operation to finish before closing.")
             event.ignore()
         else:
+            self._closeReadCSV()
             super().closeEvent(event)
 
 
@@ -1395,6 +1493,8 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def readZoneListDoneCallback(self):
+        if self._readingZones and not self._csvRows:
+            self.writeToOutputView(i18n().tr("No data to save as CSV"))
         self._closeReadCSV()
         self.ui.flashEcu.setEnabled(True)
 
@@ -1427,10 +1527,28 @@ class MainWindow(QMainWindow):
     @Slot()
     def serialPacketReceiverCallback(self, packet: list, time: float):
         self.writeToOutputView(str(packet))
-        if self.stream != None:
-            self._rememberCSVRow(packet)
-            self.csvWriter.writerow(packet)
-            self.stream.flush()
+        if not self._readingZones or not _csvRowHasData(packet):
+            return
+
+        self._rememberCSVRow(packet)
+        if self._pendingReadBackupName is not None:
+            filename = self._pendingReadBackupName
+            self._pendingReadBackupName = None
+            try:
+                backup, self.stream, self.csvWriter = self._createReadBackup(filename, packet)
+            except OSError as exc:
+                self.writeToOutputView(f"{i18n().tr('Could not create the CSV backup')}: {exc}")
+                return
+            self._lastReadBackupName = backup.name
+            self.ui.setCurrentCSVFile(str(backup))
+            self.writeToOutputView(f"{i18n().tr('CSV backup')}: {backup}")
+        elif self.csvWriter is not None:
+            try:
+                self.csvWriter.writerow(packet)
+                self.stream.flush()
+            except OSError as exc:
+                self.csvWriter = None
+                self.writeToOutputView(f"{i18n().tr('Could not write to the CSV backup')}: {exc}")
 
 
 if __name__ == "__main__":

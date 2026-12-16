@@ -22,13 +22,13 @@
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import QCheckBox
 
+from Theme import set_zone_editor_state
 
 class EcuZoneCheckBox(QCheckBox):
     """
     """
     initialValue = 0
     newValue = 0
-    style = ""
     zoneObject = {}
     itemReadOnly = False
     def __init__(self, parent, zoneObject: dict, readOnly: bool):
@@ -39,18 +39,13 @@ class EcuZoneCheckBox(QCheckBox):
         # Notify changes, to change color if changed
         self.checkStateChanged.connect(self.stateChange)
 
-        # Save current style-sheet
-        self.style = self.styleSheet()
-
     @Slot()
     def stateChange(self, state):
         if state != self.newValue:
             self.newValue = state
 
-        if self.newValue == self.initialValue or self.initialValue == 0:
-            self.setStyleSheet(self.style)
-        else:
-            self.setStyleSheet("background-color: rgb(42, 130, 218)")
+        changed = self.initialValue != 0 and self.newValue != self.initialValue
+        set_zone_editor_state(self, "changed" if changed else None)
 
     def getDescriptionName(self):
         return self.zoneObject["name"]
@@ -62,8 +57,9 @@ class EcuZoneCheckBox(QCheckBox):
         return 1
 
     def setCheckState(self, val):
-        self.initialValue = val;
+        self.initialValue = val
         super().setCheckState(val)
+        set_zone_editor_state(self)
 
     def isCheckBoxChanged(self, virginWrite: bool):
         return self.isEnabled() and not(self.itemReadOnly) and self.initialValue != 0 and self.initialValue != self.checkState()

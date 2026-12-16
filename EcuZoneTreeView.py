@@ -21,15 +21,15 @@
 
 from PySide6.QtCore import Qt, Slot, QEvent, QSize, QPoint
 from PySide6.QtWidgets import QSizePolicy, QMenu, QTabWidget, QTreeWidget, QTabBar, QStyle, QStylePainter, QStyleOptionTab
-from PySide6.QtGui import QColor, QPaintEvent
+from PySide6.QtGui import QPaintEvent, QPalette
 
 from EcuZoneLineEdit import EcuZoneLineEdit
 from EcuZoneCheckBox import EcuZoneCheckBox
 from EcuZoneComboBox import EcuZoneComboBox
 from EcuZoneTreeWidgetItem import EcuZoneTreeWidgetItem
 from EcuMultiZoneTreeWidgetItem import EcuMultiZoneTreeWidgetItem
+from Theme import set_zone_row_state
 from i18n import i18n
-import PyPSADiagGUI
 
 class HorizontalTextTabBar(QTabBar):
     """
@@ -39,17 +39,23 @@ class HorizontalTextTabBar(QTabBar):
         super(HorizontalTextTabBar, self).__init__(parent)
 
     def paintEvent(self, event: QPaintEvent):
+        if self.shape() != QTabBar.Shape.RoundedWest:
+            super().paintEvent(event)
+            return
         painter = QStylePainter(self)
         option = QStyleOptionTab()
         for index in range(self.count()):
             self.initStyleOption(option, index)
             painter.drawControl(QStyle.CE_TabBarTabShape, option)
+            painter.setPen(option.palette.color(QPalette.ColorRole.WindowText))
             painter.drawText(self.tabRect(index),
                              Qt.AlignCenter | Qt.AlignLeft | Qt.TextDontClip,
                              self.tabText(index))
 
     def tabSizeHint(self, index):
-        size = QTabBar.tabSizeHint(self, index)
+        size = super().tabSizeHint(index)
+        if self.shape() != QTabBar.Shape.RoundedWest:
+            return size
         if size.width() < size.height():
             size.transpose()
         return size - QSize(5, 4)
@@ -184,6 +190,7 @@ class EcuZoneTreeViewWidget(QTreeWidget):
         self.setHeaderLabels(headers)
         self.setSelectionMode(QTreeWidget.NoSelection)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setAlternatingRowColors(True)
         self.setWordWrap(True)
         self.setAutoScroll(False)
         rowCount = 0
@@ -257,33 +264,30 @@ class EcuZoneTreeViewWidget(QTreeWidget):
                     root.addItem(self, widgetItem)
 
         self.setColumnWidth(0, 70)
-        self.setColumnWidth(1, 400)
-        self.setColumnWidth(2, 350)
+        self.setColumnWidth(1, 320)
+        self.setColumnWidth(2, 240)
 
     def markItemAsRootLevel(self, item):
-        item.setBackground(0, PyPSADiagGUI.DARK_GREEN)
-        item.setBackground(1, PyPSADiagGUI.DARK_GREEN)
-        item.setBackground(2, PyPSADiagGUI.DARK_GREEN)
+        set_zone_row_state(item, "group")
 
     def markItemValueOutOfRange(self, item):
-        item.setBackground(0, PyPSADiagGUI.ORANGE)
-        item.setBackground(1, PyPSADiagGUI.ORANGE)
-        item.setBackground(2, PyPSADiagGUI.ORANGE)
+        set_zone_row_state(item, "warning")
 
-    def markItemNoResponse(self, item):
+    def markItemNoResponse(self, item, status):
         widget = item.treeWidget().itemWidget(item, 2)
         widget.setDisabled(True)
-        item.setBackground(0, PyPSADiagGUI.DARK_RED)
-        item.setBackground(1, PyPSADiagGUI.DARK_RED)
-        item.setBackground(2, PyPSADiagGUI.DARK_RED)
+        set_zone_row_state(item, "error")
+        item.setToolTip(0, status)
 
     def markItemAsNormal(self, item):
         widget = item.treeWidget().itemWidget(item, 2)
-        if widget.isEnabled() == False:
+        if not widget.isEnabled():
             widget.setDisabled(False)
-            item.setBackground(0, PyPSADiagGUI.BASE_COLOR)
-            item.setBackground(1, PyPSADiagGUI.BASE_COLOR)
-            item.setBackground(2, PyPSADiagGUI.BASE_COLOR)
+            item.setToolTip(0, "")
+            if isinstance(item, EcuMultiZoneTreeWidgetItem):
+                self.markItemAsRootLevel(item)
+            else:
+                set_zone_row_state(item)
 
     def hideNoResponseZones(self, hide: bool()):
         self.hideZones = hide
@@ -382,15 +386,9 @@ class EcuZoneTreeViewWidget(QTreeWidget):
             cellItem = cellItems[0]
             # Do not translate these strings
             if data == "Disabled" or data == "No Response" or data == "Request out of range" or data == "Unknown Error" or data == "Timeout" or (len(data) >= 6 and data[0:6] == "Error:"):
-                self.markItemNoResponse(cellItem)
+                self.markItemNoResponse(cellItem, data)
                 return
             # Valid value: undo a previous "no response" disable so reloading a
             # correct CSV re-enables a zone that errored on an earlier load.
             self.markItemAsNormal(cellItem)
-            # Multi-config zone headers are painted green at build time
-            # (markItemAsRootLevel). markItemAsNormal repaints BASE_COLOR, which
-            # is right for single zones but wipes a header's green on recovery,
-            # so restore it for multi-zone roots.
-            if isinstance(cellItem, EcuMultiZoneTreeWidgetItem):
-                self.markItemAsRootLevel(cellItem)
             cellItem.changeZoneOption(cellItem, data, valueType) 

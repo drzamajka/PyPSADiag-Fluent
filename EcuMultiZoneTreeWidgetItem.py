@@ -21,14 +21,13 @@
 
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import QTreeWidgetItem, QTreeWidget
-from PySide6.QtGui import QPalette, QColor
 
 from EcuZoneLineEdit import EcuZoneLineEdit
 from EcuZoneCheckBox import EcuZoneCheckBox
 from EcuZoneComboBox import EcuZoneComboBox
 from EcuZoneTreeWidgetItem import EcuZoneTreeWidgetItem
+from Theme import set_zone_row_state
 from i18n import i18n
-import PyPSADiagGUI
 
 
 class EcuMultiZoneTreeWidgetItem(QTreeWidgetItem):
@@ -126,9 +125,6 @@ class EcuMultiZoneTreeWidgetItem(QTreeWidgetItem):
                     result = 1
                 if result == 2:
                     print("Disabled(2): " + self.zone + " - " + widget.getDescriptionName())
-                    p = widget.palette()
-                    p.setColor(QPalette.Button, PyPSADiagGUI.RED)
-                    widget.setPalette(p)
                     widget.setEnabled(False)
                     cellItem.setHidden(True)
                     # Mark as "variant mismatch" so applyFilters keeps it hidden
@@ -147,16 +143,12 @@ class EcuMultiZoneTreeWidgetItem(QTreeWidgetItem):
             for index in range(root.childCount()):
                 cellItem = root.child(index)
                 widget = cellItem.treeWidget().itemWidget(cellItem, 2)
-                p = widget.palette()
-                p.setColor(QPalette.Button, PyPSADiagGUI.RED)
-                widget.setPalette(p)
+                set_zone_row_state(cellItem, "error")
                 widget.setEnabled(False)
 
     def __clearWidget(self, widget, cellItem):
         widget.clearZoneValue()
-        p = widget.palette()
-        p.setColor(QPalette.Button, PyPSADiagGUI.BUTTON_COLOR)
-        widget.setPalette(p)
+        set_zone_row_state(cellItem)
         widget.setEnabled(True)
         cellItem.setHidden(False)
         # Clear the variant-mismatch marker

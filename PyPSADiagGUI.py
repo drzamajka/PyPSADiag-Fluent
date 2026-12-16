@@ -21,113 +21,126 @@
 
 import os, json, sys
 from datetime import datetime
-from PySide6.QtCore import (QCoreApplication, Slot, QDate, QDateTime, QLocale,
-    QMetaObject, QObject, QPoint, QRect,
-    QSize, QTime, QUrl, Qt, QRegularExpression)
-from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
-    QFont, QFontDatabase, QGradient, QIcon,
-    QImage, QKeySequence, QLinearGradient, QPainter,
-    QPalette, QPixmap, QRadialGradient, QTransform, QAction, QActionGroup, QRegularExpressionValidator)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame,
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton,
-    QSizePolicy, QSpacerItem, QSplitter, QStatusBar,
-    QTextEdit, QVBoxLayout, QWidget, QStyleFactory, QGroupBox, QMenuBar, QMenu)
+from PySide6.QtCore import Qt, QSize, Slot, QRegularExpression, QSettings, QTimer
+from PySide6.QtGui import (QAction, QActionGroup, QFontDatabase, QIcon,
+    QRegularExpressionValidator, QTextLayout, QTextOption)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QGridLayout,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMenuBar, QPushButton, QSizePolicy,
+    QProxyStyle, QSplitter, QStatusBar, QStyle, QStyleOptionButton, QStyleOptionComboBox,
+    QStyleOptionMenuItem, QStyleOptionToolButton, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from EcuZoneTreeView  import EcuZoneTreeView
 from HistoryLineEdit import HistoryLineEdit
+from Theme import (COLOR_SCHEMES, accent_button_style, apply_theme, navigation_bar_style, panel_style,
+    refresh_widget_colors, refresh_zone_row_colors)
 from i18n import i18n
 from version import VERSION
 
 
+SIDE_PANEL_WIDTH = 224
+
+
+def wrap_text(text, font, width):
+    layout = QTextLayout(text, font)
+    textOption = QTextOption()
+    textOption.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    layout.setTextOption(textOption)
+    # QTextLayout offsets are UTF-16 code units, even for supplementary characters.
+    encoded = text.encode("utf-16-le")
+    lines = []
+    layout.beginLayout()
+    while (line := layout.createLine()).isValid():
+        line.setLineWidth(max(1, width))
+        start = line.textStart() * 2
+        end = start + line.textLength() * 2
+        lines.append(encoded[start:end].decode("utf-16-le").rstrip())
+    layout.endLayout()
+    return "\n".join(lines)
+
+
+def set_wrapped_text(button, text, width):
+    style = button.style()
+    if isinstance(button, QToolButton):
+        option = QStyleOptionToolButton()
+        button.initStyleOption(option)
+        option.rect.setWidth(width)
+        area = style.subControlRect(QStyle.ComplexControl.CC_ToolButton, option,
+                                    QStyle.SubControl.SC_ToolButton, button)
+        textWidth = area.width() - style.pixelMetric(QStyle.PixelMetric.PM_ButtonMargin, option, button)
+    else:
+        option = QStyleOptionButton()
+        option.initFrom(button)
+        option.text = text
+        option.rect.setWidth(width)
+        area = (QStyle.SubElement.SE_CheckBoxContents if isinstance(button, QCheckBox)
+                else QStyle.SubElement.SE_PushButtonContents)
+        textWidth = style.subElementRect(area, option, button).width()
+    button.setText(wrap_text(text, button.font(), textWidth))
+    button.setAccessibleName(text)
+
+
+class _ZoneFileButtonStyle(QProxyStyle):
+    def __init__(self, style_name, button, combo_box):
+        super().__init__(style_name)
+        self.setParent(button)
+        self.comboBox = combo_box
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PixelMetric.PM_MenuButtonIndicator:
+            combo = self.comboBox
+            comboOption = QStyleOptionComboBox()
+            combo.initStyleOption(comboOption)
+            comboOption.rect.setWidth(SIDE_PANEL_WIDTH)
+            comboOption.rect.setHeight(combo.sizeHint().height())
+            arrow = combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox, comboOption,
+                QStyle.SubControl.SC_ComboBoxArrow, combo,
+            )
+            if arrow.isValid():
+                return 2 * (comboOption.rect.right() - arrow.center().x())
+        return super().pixelMetric(metric, option, widget)
+
+
+class _ZoneFileMenu(QMenu):
+    def showEvent(self, event):
+        super().showEvent(event)
+        button = self.parentWidget()
+        right = button.mapToGlobal(button.rect().topRight()).x()
+        available = button.screen().availableGeometry()
+        x = right - self.width() + 1
+        x = max(available.left(), min(x, available.right() - self.width() + 1))
+        self.move(x, self.y())
+
+
 class PyPSADiagGUI(object):
     currentDir = os.path.dirname(os.path.abspath(__file__))
-    mainWindow = None
 
-    def setFilePathInWindowsTitle(self, path: str()):
-        if path == "":
-            self.mainWindow.setWindowTitle("PyPSADiag")
-        else:
-            self.mainWindow.setWindowTitle("PyPSADiag (" + path + ")")
+    def setCurrentCSVFile(self, path: str):
+        filename = os.path.basename(path)
+        margins = self.fileLayout.contentsMargins()
+        width = self.csvFileBox.width() - margins.left() - margins.right()
+        self.currentCSVLabel.setText(wrap_text(filename, self.currentCSVLabel.font(), width))
+        self.currentCSVLabel.setAccessibleName(filename)
+        self.currentCSVLabel.setToolTip(path)
+        self.currentCSVLabel.setVisible(bool(path))
 
-    def setupGlobalColors(self):
-        # Global Color variables
-        global RED
-        global DARK_RED
-        global DARK_GREEN
-        global ORANGE
-
-        RED = QColor(255, 0, 0)
-        DARK_RED = RED.darker(125)
-        DARK_GREEN = QColor(0, 255, 0).darker(150)
-        ORANGE = QColor(255, 128, 0)
-
-    def setupDarkMode(self, app: QApplication):
-        # Global Color variables
-        global BASE_COLOR
-        global BUTTON_COLOR
-
-        GRAY = QColor(130, 130, 130)
-        DARK_GRAY = QColor(130, 130, 130)
-        black = QColor(30, 30, 30)
-        blue = QColor(42, 130, 218)
-        backGround = DARK_GRAY.lighter(200)
-        light = backGround.lighter(150)
-        mid = backGround.darker(130)
-        midLight = mid.lighter(110)
-        dark = backGround.darker(150)
-        BASE_COLOR = black.lighter(200)
-        ALT_BASE_COLOR = DARK_GRAY.darker(125)
-        BUTTON_COLOR = DARK_GRAY.lighter(100)
-
-        darkPalette = QPalette()
-        darkPalette.setColor(QPalette.Window, DARK_GRAY)
-        darkPalette.setColor(QPalette.WindowText, Qt.white)
-        darkPalette.setColor(QPalette.Base, BASE_COLOR)
-        darkPalette.setColor(QPalette.AlternateBase, ALT_BASE_COLOR)
-        darkPalette.setColor(QPalette.ToolTipBase, blue)
-        darkPalette.setColor(QPalette.ToolTipText, Qt.white)
-        darkPalette.setColor(QPalette.Text, Qt.white)
-        darkPalette.setColor(QPalette.Button, BUTTON_COLOR)
-        darkPalette.setColor(QPalette.ButtonText, Qt.white)
-        darkPalette.setColor(QPalette.Link, blue)
-        darkPalette.setColor(QPalette.Highlight, GRAY.darker(150))
-        darkPalette.setColor(QPalette.HighlightedText, Qt.white)
-        darkPalette.setColor(QPalette.Light, light)
-        darkPalette.setColor(QPalette.Midlight, midLight)
-        darkPalette.setColor(QPalette.Mid, mid)
-        darkPalette.setColor(QPalette.Dark, dark)
-        darkPalette.setColor(QPalette.Active, QPalette.Highlight, blue)
-        darkPalette.setColor(QPalette.Disabled, QPalette.ButtonText, GRAY.lighter(150))
-        darkPalette.setColor(QPalette.Disabled, QPalette.WindowText, GRAY.lighter(150))
-        darkPalette.setColor(QPalette.Disabled, QPalette.Text, GRAY.lighter(150))
-        darkPalette.setColor(QPalette.Disabled, QPalette.Light, DARK_GRAY)
-        darkPalette.setColor(QPalette.Disabled, QPalette.Button, DARK_GRAY.lighter(75))
-        app.setPalette(darkPalette)
-
-    def setupGUI(self, app: QApplication, MainWindow, scan: bool(), lang_code: str):
-        self.mainWindow = MainWindow
+    def setupGUI(self, app: QApplication, MainWindow, scan: bool(), lang_code: str, settings: QSettings):
+        self.app = app
+        self.settings = settings
+        self.themeMode = self.settings.value("appearance/theme", "system", str)
+        if self.themeMode not in COLOR_SCHEMES:
+            self.themeMode = "system"
+        apply_theme(app, self.themeMode)
         if not MainWindow.objectName():
             MainWindow.setObjectName(u"MainWindow")
         MainWindow.resize(1200, 750)
-        MainWindow.setSizeIncrement(QSize(1, 1))
-        self.setFilePathInWindowsTitle("")
+        MainWindow.setWindowTitle("PyPSADiag Fluent")
         self.centralwidget = QWidget(MainWindow)
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        sizePolicy.setHorizontalStretch(1)
-        sizePolicy.setVerticalStretch(1)
-        sizePolicy.setHeightForWidth(self.centralwidget.sizePolicy().hasHeightForWidth())
-        self.centralwidget.setSizePolicy(sizePolicy)
-
-        print(QStyleFactory.keys())
-        app.setStyle(QStyleFactory.create('Fusion'))
-
-        self.setupGlobalColors()
-
-        self.setupDarkMode(app)
 
         self.command = HistoryLineEdit()
         self.output = QTextEdit()
         self.output.setReadOnly(True)
+        self.output.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
 
         self.syncZoneFiles = QPushButton()
 
@@ -143,7 +156,15 @@ class PyPSADiagGUI(object):
         self.SearchConnectPort = QPushButton()
 
         self.DisconnectPort = QPushButton()
-        self.openZoneFile = QPushButton()
+        self.openZoneFile = QToolButton()
+        self.openZoneFile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.openZoneFile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.openZoneFile.setMinimumHeight(self.openCSVFile.sizeHint().height())
+        self._zoneFileButtonStyle = None
+        self.recentZoneMenu = _ZoneFileMenu(self.openZoneFile)
+        self.recentZoneMenu.setToolTipsVisible(True)
+        self.recentZoneMenu.aboutToShow.connect(self.populateRecentZoneMenu)
+        self.recentZoneFiles = []
         self.ecuComboBox = QComboBox()
         self.ecuKeyComboBox = QComboBox()
         self.readZone = QPushButton()
@@ -182,9 +203,8 @@ class PyPSADiagGUI(object):
         self.wsIpInput.setValidator(QRegularExpressionValidator(ip_regex))
         self.wsIpInput.setMaxLength(15)
         fm = self.wsIpInput.fontMetrics()
-        self.wsIpInput.setFixedWidth(fm.horizontalAdvance("0") * 15 + 10)
+        self.wsIpInput.setMinimumWidth(fm.horizontalAdvance("0" * 15) + 24)
         self.wsIpInput.setText("192.168.100.1")
-        self.wsIpInput.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.wsIpInput.setVisible(False)
 
         # Fill CAN Pins Combobox (VCI only)
@@ -198,6 +218,17 @@ class PyPSADiagGUI(object):
         self.mainMenu = QMenuBar()
         self.commandsMenu = self.mainMenu.addMenu("")
         self.languageMenu = self.mainMenu.addMenu("")
+        self.themeMenu = self.mainMenu.addMenu("")
+        self.themeActionGroup = QActionGroup(self.themeMenu)
+        self.themeActions = {}
+        for mode in COLOR_SCHEMES:
+            action = self.themeMenu.addAction("")
+            action.setActionGroup(self.themeActionGroup)
+            action.setCheckable(True)
+            action.setChecked(mode == self.themeMode)
+            action.setData(mode)
+            self.themeActions[mode] = action
+        self.themeActionGroup.triggered.connect(self.changeTheme)
 
         self.languageActionGroup = QActionGroup(self.languageMenu)
 
@@ -226,170 +257,148 @@ class PyPSADiagGUI(object):
         self.setupLanguages(lang_code)
         ###################################################
 
-        ###################################################
-        # Setup Top Left Layout
-        self.topLeftLayout = QVBoxLayout()
-        self.topLeftLayout.addWidget(self.command)
-        self.topLeftLayout.addWidget(self.output)
-        ###################################################
-
-        ###################################################
-        # Setup Top Button Header Layout
-        self.topButtonHeaderLayout = QHBoxLayout()
-        self.topButtonHeaderLayout.addStretch()
-        self.topButtonHeaderLayout.setContentsMargins(5, 5, 5, 0)
-        self.topButtonHeaderLayout.addWidget(self.syncZoneFiles)
-
-        ###################################################
-        # Setup Top Right Layout
-        self.topRightLayout = QVBoxLayout()
-
-        # -- CSV File section --
-        self.csvFileBox = QGroupBox()
-        self.csvFileBoxLayout = QVBoxLayout(self.csvFileBox)
-        self.csvFileBoxLayout.setContentsMargins(5, 5, 5, 5)
-        self.csvFileBoxLayout.addWidget(self.openCSVFile)
-        self.csvFileBoxLayout.addWidget(self.saveCSVFile)
-
-        # -- Connection section --
         self.connectionBox = QGroupBox()
-        self.connectionBoxLayout = QVBoxLayout(self.connectionBox)
-        self.connectionBoxLayout.setContentsMargins(5, 5, 5, 5)
-        self.connectionBoxLayout.addWidget(self.diagtoolTypeComboBox)
-        self.connectionBoxLayout.addWidget(self.canPinsComboBox)
-        self.connectionBoxLayout.addWidget(self.portNameComboBox)
-        self.connectionBoxLayout.addWidget(self.wsIpInput)
-        self.connectionBoxLayout.addWidget(self.SearchConnectPort)
-        self.connectionBoxLayout.addWidget(self.ConnectPort)
-        self.connectionBoxLayout.addWidget(self.DisconnectPort)
-        self.connectionBoxLayout.addWidget(self.disableEcoMode)
+        connectionLayout = QVBoxLayout(self.connectionBox)
+        adapterLayout = QHBoxLayout()
+        adapterLayout.addWidget(self.diagtoolTypeComboBox)
+        adapterLayout.addWidget(self.canPinsComboBox)
+        adapterLayout.addWidget(self.portNameComboBox, 1)
+        adapterLayout.addWidget(self.wsIpInput, 1)
+        connectionLayout.addLayout(adapterLayout)
 
-        # -- Add widgets to Top Right Layout --
-        self.topRightLayout.addWidget(self.sendCommand)
-        self.topRightLayout.addItem(QSpacerItem(10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        self.topRightLayout.addWidget(self.csvFileBox)
-        self.topRightLayout.addItem(QSpacerItem(10, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        self.topRightLayout.addWidget(self.connectionBox)
-        ###################################################
+        connectionActions = QHBoxLayout()
+        connectionActions.addWidget(self.SearchConnectPort)
+        connectionActions.addWidget(self.ConnectPort)
+        connectionActions.addWidget(self.DisconnectPort)
+        connectionActions.addWidget(self.disableEcoMode)
+        connectionActions.addStretch()
+        connectionLayout.addLayout(connectionActions)
 
-        ###################################################
-        # Setup Bottom Left Layout (TreeView)
-        self.bottomLeftLayout = QVBoxLayout()
-        self.bottomLeftLayout.addWidget(self.searchZoneLineEdit)
-        self.bottomLeftLayout.addWidget(self.treeView)
-        ###################################################
+        self.csvFileBox = QGroupBox()
+        self.csvFileBox.setFixedWidth(SIDE_PANEL_WIDTH)
+        self.fileLayout = QGridLayout(self.csvFileBox)
+        self.fileLayout.addWidget(self.openCSVFile, 0, 0)
+        self.fileLayout.addWidget(self.saveCSVFile, 0, 1)
+        self.fileLayout.addWidget(self.syncZoneFiles, 1, 0, 1, 2)
+        self.currentCSVLabel = QLabel()
+        self.currentCSVLabel.setTextFormat(Qt.TextFormat.PlainText)
+        self.currentCSVLabel.setWordWrap(True)
+        self.currentCSVLabel.hide()
+        self.fileLayout.addWidget(self.currentCSVLabel, 2, 0, 1, 2)
+        self.fileLayout.setColumnStretch(0, 1)
+        self.fileLayout.setColumnStretch(1, 1)
 
-        ###################################################
-        # Setup Bottom Right Layout (Buttons)
-        self.bottomRightLayout = QVBoxLayout()
-        self.bottomRightLayout.addWidget(self.openZoneFile)
-        self.bottomRightLayout.addWidget(self.ecuComboBox)
-        self.bottomRightLayout.addWidget(self.ecuKeyComboBox)
-        self.bottomRightLayout.addWidget(self.readZone)
-        self.bottomRightLayout.addWidget(self.writeZone)
-        self.bottomRightLayout.addWidget(self.flashEcu)
-        self.bottomRightLayout.addWidget(self.readEcuFaults)
-        self.bottomRightLayout.addWidget(self.clearEcuFaults)
-        self.bottomRightLayout.addWidget(self.rebootEcu)
-        self.bottomRightLayout.addWidget(self.virginWriteZone)
-        self.bottomRightLayout.addWidget(self.writeSecureTraceability)
-        self.bottomRightLayout.addWidget(self.hideNoResponseZone)
-#        self.bottomRightLayout.addWidget(self.useSketchSeedGenerator)
-        self.bottomRightLayout.addItem(QSpacerItem(20, 20, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        ###################################################
+        headerLayout = QHBoxLayout()
+        headerLayout.setSpacing(12)
+        headerLayout.addWidget(self.connectionBox, 1)
+        headerLayout.addWidget(self.csvFileBox)
 
-        ###################################################
-        # Add Top Left, Right Layout -> Main Top Layout
-        self.topLayout = QHBoxLayout()
-        self.topLayout.addLayout(self.topLeftLayout)
-        self.topLayout.addLayout(self.topRightLayout)
-        ###################################################
+        searchLayout = QHBoxLayout()
+        searchLayout.addWidget(self.searchZoneLineEdit, 1)
+        searchLayout.addWidget(self.hideNoResponseZone)
+        treeLayout = QVBoxLayout()
+        treeLayout.addLayout(searchLayout)
+        treeLayout.addWidget(self.treeView, 1)
 
-        ###################################################
-        # Add Bottom Left, Right Layout -> Main Bottom Layout
-        self.bottomLayout = QHBoxLayout()
-        self.bottomLayout.addLayout(self.bottomLeftLayout)
-        self.bottomLayout.addLayout(self.bottomRightLayout)
-        ###################################################
+        self.zoneButtons = QHBoxLayout()
+        self.zoneButtons.addWidget(self.readZone, 1)
+        self.zoneButtons.addWidget(self.writeZone, 1)
+        zonePanel = QWidget()
+        zonePanel.setFixedWidth(SIDE_PANEL_WIDTH)
+        zoneActions = QVBoxLayout(zonePanel)
+        zoneActions.setContentsMargins(0, 0, 0, 0)
+        for comboBox in (self.ecuComboBox, self.ecuKeyComboBox):
+            comboBox.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            comboBox.currentTextChanged.connect(comboBox.setToolTip)
+        zoneActions.addWidget(self.openZoneFile)
+        zoneActions.addWidget(self.ecuComboBox)
+        zoneActions.addWidget(self.ecuKeyComboBox)
+        zoneActions.addLayout(self.zoneButtons)
+        zoneActions.addWidget(self.flashEcu)
+        zoneActions.addWidget(self.readEcuFaults)
+        zoneActions.addWidget(self.clearEcuFaults)
+        zoneActions.addWidget(self.rebootEcu)
+        zoneActions.addWidget(self.virginWriteZone)
+        zoneActions.addWidget(self.writeSecureTraceability)
+        zoneActions.addStretch()
 
-        ###################################################
-        # Setup splitter Vertical (Top-Bottom)
-        self.splitterTopBottom = QSplitter()
-        self.splitterTopBottom.setStyleSheet("QSplitter::handle {background: darkGray;}")
-        self.splitterTopBottom.setOrientation(Qt.Orientation.Vertical)
+        zones = QWidget()
+        zonesLayout = QHBoxLayout(zones)
+        zonesLayout.setContentsMargins(0, 0, 0, 0)
+        zonesLayout.setSpacing(12)
+        zonesLayout.addLayout(treeLayout, 1)
+        zonesLayout.addWidget(zonePanel)
 
-        self.topWidget = QWidget()
-        self.topWidget.setLayout(self.topLayout)
-        self.splitterTopBottom.addWidget(self.topWidget)
+        self.logBox = QGroupBox()
+        logLayout = QVBoxLayout(self.logBox)
+        logLayout.addWidget(self.output, 1)
+        commandLayout = QHBoxLayout()
+        commandLayout.addWidget(self.command, 1)
+        commandLayout.addWidget(self.sendCommand)
+        logLayout.addLayout(commandLayout)
 
-        self.bottomWidget = QWidget()
-        self.bottomWidget.setLayout(self.bottomLayout)
-        self.splitterTopBottom.addWidget(self.bottomWidget)
-        ###################################################
+        workspace = QSplitter(Qt.Orientation.Vertical)
+        workspace.setChildrenCollapsible(False)
+        workspace.addWidget(zones)
+        workspace.addWidget(self.logBox)
+        workspace.setSizes([420, 190])
 
         if scan:
-            ###################################################
-            # Setup Main Left Layout
-            self.mainLeftLayout = QHBoxLayout()
-            self.mainLeftLayout.addWidget(self.scanTreeView)
-            ###################################################
+            scanWorkspace = QSplitter(Qt.Orientation.Horizontal)
+            scanWorkspace.addWidget(self.scanTreeView)
+            scanWorkspace.addWidget(workspace)
+            scanWorkspace.setSizes([300, 900])
+            workspace = scanWorkspace
 
-            ###################################################
-            # Setup Main Right Layout
-            self.mainRightLayout = QHBoxLayout()
-            self.mainRightLayout.addWidget(self.splitterTopBottom)
-            ###################################################
-
-            ###################################################
-            # Setup splitter Horizontal (Left-Right)
-            self.splitterLeftRight = QSplitter()
-            self.splitterLeftRight.setStyleSheet("QSplitter::handle {background: darkGray;}")
-            self.splitterLeftRight.setOrientation(Qt.Orientation.Horizontal)
-
-            self.mainLeftWidget = QWidget()
-            self.mainLeftWidget.setLayout(self.mainLeftLayout)
-            self.splitterLeftRight.addWidget(self.mainLeftWidget)
-
-            self.mainRightWidget = QWidget()
-            self.mainRightWidget.setLayout(self.mainRightLayout)
-            self.splitterLeftRight.addWidget(self.mainRightWidget)
-            ###################################################
-
-        self.frame = QFrame(self.centralwidget)
-        self.frame.setContentsMargins(1, 5, 1, 1)
-        self.frame.setFrameShape(QFrame.Shape.StyledPanel)
-        self.frame.setFrameShadow(QFrame.Shadow.Raised)
-
-        self.frameLayout = QHBoxLayout()
-        if scan:
-            self.frameLayout.addWidget(self.splitterLeftRight)
-        else:
-            self.frameLayout.addWidget(self.splitterTopBottom)
-        self.frame.setLayout(self.frameLayout)
-
-        # Setup Top Button Widget
-        self.topButtonWidget = QWidget()
-        self.topButtonWidget.setLayout(self.topButtonHeaderLayout)
-
-        # Setup Main Frame
-        self.mainLayout = QVBoxLayout()
-        self.mainLayout.setSpacing(0)
-        self.mainLayout.setContentsMargins(0, 0, 0, 0)
-
-        self.mainLayout.addWidget(self.topButtonWidget)
-        self.mainLayout.addWidget(self.frame)
-        self.centralwidget.setLayout(self.mainLayout)
+        mainLayout = QVBoxLayout(self.centralwidget)
+        mainLayout.setSpacing(12)
+        mainLayout.setContentsMargins(16, 8, 16, 12)
+        mainLayout.addLayout(headerLayout)
+        mainLayout.addWidget(workspace, 1)
 
         # Set Menu- and Status-Bar
-        self.statusbarText = f"PyPSADiag {VERSION} - Copyright \u00A9 {datetime.now().year} by Barracuda09"
+        self.statusbarText = f"PyPSADiag Fluent {VERSION} - Copyright \u00A9 {datetime.now().year} by Barracuda09"
         self.statusbar.showMessage(self.statusbarText)
         MainWindow.setMenuBar(self.mainMenu)
         MainWindow.setStatusBar(self.statusbar)
 
-        # Translate
+        self.themeRefresh = QTimer(MainWindow)
+        self.themeRefresh.setSingleShot(True)
+        self.themeRefresh.timeout.connect(self.refreshTheme)
+        app.styleHints().colorSchemeChanged.connect(self.themeRefresh.start)
+        self.applyThemeStyles()
         self.translateGUI()
 
         MainWindow.setCentralWidget(self.centralwidget)
+
+    def changeTheme(self, action):
+        self.themeMode = action.data()
+        self.settings.setValue("appearance/theme", self.themeMode)
+        self.refreshTheme()
+
+    def refreshTheme(self):
+        apply_theme(self.app, self.themeMode)
+        self.themeRefresh.stop()
+        self.applyThemeStyles()
+        self.translateSidePanel()
+        for treeView in self.centralwidget.findChildren(EcuZoneTreeView):
+            for index in range(treeView.count()):
+                refresh_zone_row_colors(treeView.widget(index))
+        refresh_widget_colors(self.app)
+
+    def applyThemeStyles(self):
+        previousStyle = self._zoneFileButtonStyle
+        self._zoneFileButtonStyle = _ZoneFileButtonStyle(
+            self.app.style().objectName(), self.openZoneFile, self.ecuComboBox,
+        )
+        self.openZoneFile.setStyle(self._zoneFileButtonStyle)
+        if previousStyle is not None:
+            previousStyle.deleteLater()
+        self.mainMenu.setStyleSheet(navigation_bar_style("QMenuBar", "QMenuBar::item", item_divider=False))
+        self.readZone.setStyleSheet(accent_button_style())
+        cardStyle = panel_style()
+        for panel in (self.connectionBox, self.csvFileBox, self.logBox):
+            panel.setStyleSheet(cardStyle)
 
     @Slot()
     def statusbarMessageChanged(self, message):
@@ -422,23 +431,13 @@ class PyPSADiagGUI(object):
     def translateGUI(self):
         self.csvFileBox.setTitle(i18n().tr("File"))
         self.connectionBox.setTitle(i18n().tr("Connection"))
-        self.syncZoneFiles.setText(i18n().tr("Sync Zone Files"))
+        self.logBox.setTitle(i18n().tr("Diagnostic Log"))
         self.sendCommand.setText(i18n().tr("Send Command"))
-        self.openCSVFile.setText(i18n().tr("Open CSV File"))
-        self.saveCSVFile.setText(i18n().tr("Write CSV File"))
         self.ConnectPort.setText(i18n().tr("Connect"))
         self.SearchConnectPort.setText(i18n().tr("Search"))
         self.DisconnectPort.setText(i18n().tr("Disconnect"))
-        self.openZoneFile.setText(i18n().tr("Open Zone File"))
-        self.readZone.setText(i18n().tr("Read"))
-        self.writeZone.setText(i18n().tr("Write"))
-        self.flashEcu.setText(i18n().tr("Flash CAL/ULP"))
-        self.rebootEcu.setText(i18n().tr("Reboot ECU"))
-        self.readEcuFaults.setText(i18n().tr("Read ECU Faults") + " " + i18n().tr("(DTC)"))
-        self.clearEcuFaults.setText(i18n().tr("Clear ECU Faults") + " " + i18n().tr(" (DTC)"))
+        self.translateSidePanel()
         self.disableEcoMode.setText(i18n().tr("Disable Eco Mode"))
-        self.writeSecureTraceability.setText(i18n().tr("Write Secure Traceability"))
-        self.virginWriteZone.setText(i18n().tr("Virgin Write"))
         self.hideNoResponseZone.setText(i18n().tr("Hide 'No Response' Zones"))
 #        self.useSketchSeedGenerator.setText(i18n().tr("Use Sketch Seed Generator"))
         self.searchZoneLineEdit.setPlaceholderText(i18n().tr("Search Zones..."))
@@ -451,6 +450,63 @@ class PyPSADiagGUI(object):
         self.bruteforceKeyAction.setText(i18n().tr("Bruteforce ECU Key..."))
         self.canFrameSnifferAction.setText(i18n().tr("PIN Extractor"))
         self.languageMenu.setTitle(i18n().tr("Language"))
+        self.themeMenu.setTitle(i18n().tr("Theme"))
+        self.themeActions["system"].setText(i18n().tr("System"))
+        self.themeActions["light"].setText(i18n().tr("Light"))
+        self.themeActions["dark"].setText(i18n().tr("Dark"))
+
+    def translateSidePanel(self):
+        margins = self.fileLayout.contentsMargins()
+        fileWidth = SIDE_PANEL_WIDTH - margins.left() - margins.right()
+        fileButtonWidth = (fileWidth - self.fileLayout.horizontalSpacing()) // 2
+        zoneButtonWidth = (SIDE_PANEL_WIDTH - self.zoneButtons.spacing()) // 2
+        set_wrapped_text(self.openCSVFile, i18n().tr("Open CSV File"), fileButtonWidth)
+        set_wrapped_text(self.saveCSVFile, i18n().tr("Write CSV File"), fileButtonWidth)
+        set_wrapped_text(self.syncZoneFiles, i18n().tr("Sync Zone Files"), fileWidth)
+        self.setCurrentCSVFile(self.currentCSVLabel.toolTip())
+        set_wrapped_text(self.readZone, i18n().tr("Read"), zoneButtonWidth)
+        set_wrapped_text(self.writeZone, i18n().tr("Write"), zoneButtonWidth)
+        for button, text in (
+            (self.openZoneFile, i18n().tr("Open Zone File")),
+            (self.flashEcu, i18n().tr("Flash CAL/ULP")),
+            (self.rebootEcu, i18n().tr("Reboot ECU")),
+            (self.readEcuFaults, i18n().tr("Read ECU Faults") + " " + i18n().tr("(DTC)")),
+            (self.clearEcuFaults, i18n().tr("Clear ECU Faults") + " " + i18n().tr(" (DTC)").strip()),
+            (self.writeSecureTraceability, i18n().tr("Write Secure Traceability")),
+            (self.virginWriteZone, i18n().tr("Virgin Write")),
+        ):
+            set_wrapped_text(button, text, SIDE_PANEL_WIDTH)
+
+    def setRecentZoneFiles(self, paths):
+        self.recentZoneFiles = paths
+        self.openZoneFile.setMenu(self.recentZoneMenu if paths else None)
+        popup = (QToolButton.ToolButtonPopupMode.MenuButtonPopup if paths
+                 else QToolButton.ToolButtonPopupMode.DelayedPopup)
+        self.openZoneFile.setPopupMode(popup)
+        set_wrapped_text(self.openZoneFile, i18n().tr("Open Zone File"), SIDE_PANEL_WIDTH)
+
+    def populateRecentZoneMenu(self):
+        menu = self.recentZoneMenu
+        menu.setFixedWidth(self.openZoneFile.width())
+        menu.clear()
+        style = menu.style()
+        metrics = menu.fontMetrics()
+        option = QStyleOptionMenuItem()
+        option.initFrom(menu)
+        option.font = menu.font()
+        option.menuItemType = QStyleOptionMenuItem.MenuItemType.Normal
+        itemPadding = style.sizeFromContents(
+            QStyle.ContentsType.CT_MenuItem, option, QSize(0, metrics.height()), menu,
+        ).width()
+        frame = style.pixelMetric(QStyle.PixelMetric.PM_MenuPanelWidth, option, menu)
+        margin = style.pixelMetric(QStyle.PixelMetric.PM_MenuHMargin, option, menu)
+        textWidth = max(0, menu.width() - itemPadding - 2 * (frame + margin))
+
+        for path in self.recentZoneFiles:
+            name = metrics.elidedText(os.path.basename(path), Qt.TextElideMode.ElideMiddle, textWidth)
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setData(path)
+            action.setToolTip(path)
 
     def setEcuTxRxText(self, txId: str, rxId: str, protocol: str):
         self.ecuTxRxLabel.setText("TX: " + str(txId) + " | RX: " + str(rxId) + " | protocol: " + str(protocol)) 

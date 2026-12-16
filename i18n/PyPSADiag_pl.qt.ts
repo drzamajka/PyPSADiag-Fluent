@@ -4,6 +4,126 @@
 <context>
     <name></name>
     <message>
+        <source>PIN Extractor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PIN Calculator</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No result yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not open zone file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy PIN</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extract PIN</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live CAN frames</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save log…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Payload (hex)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Count</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Last seen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Challenge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Response</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Total frames: {count}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>{name} · Unique payloads: {count}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pairs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Challenge (4 hex bytes)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Response (4 hex bytes)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add pair</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove last</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fill from Extractor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PIN calculation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calculate PIN</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../EcuZoneTreeView.py" line="121"/>
         <source>Zone</source>
         <translation type="unfinished"></translation>
@@ -16,6 +136,39 @@
     <message>
         <location filename="../EcuZoneTreeView.py" line="121"/>
         <source>Options</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Search Zones...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ECU Commands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../PyPSADiagGUI.py" line="288"/>
+        <source>Diagnostic Log</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

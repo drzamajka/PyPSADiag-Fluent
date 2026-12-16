@@ -25,6 +25,8 @@ from PySide6.QtGui import QKeyEvent, QRegularExpressionValidator, QIntValidator,
 from PySide6.QtCore import Qt, QEvent, Slot, QRegularExpression, QLocale
 from PySide6.QtWidgets import QLineEdit
 
+from Theme import set_zone_editor_state
+
 
 class EcuZoneLineEdit(QLineEdit):
     """
@@ -125,9 +127,6 @@ class EcuZoneLineEdit(QLineEdit):
         # Notify changes, to change color if changed
         self.textEdited.connect(self.textChange)
 
-        # Save current style-sheet
-        self.style = self.styleSheet()
-
     @Slot()
     def textChange(self, text):
         if text != self.newLineLineValue:
@@ -136,7 +135,7 @@ class EcuZoneLineEdit(QLineEdit):
         # Out-of-range / invalid input: flag it red with a tooltip instead of
         # silently mangling (e.g. "2e+01") or accepting it.
         if self.validator() is not None and not self.hasAcceptableInput():
-            self.setStyleSheet("background-color: rgb(200, 60, 60)")
+            set_zone_editor_state(self, "error")
             if self.rangeToolTip:
                 self.setToolTip("Value out of range. " + self.rangeToolTip)
             else:
@@ -145,10 +144,8 @@ class EcuZoneLineEdit(QLineEdit):
 
         if self.rangeToolTip:
             self.setToolTip(self.rangeToolTip)
-        if self.newLineLineValue == self.initialLineValue:
-            self.setStyleSheet(self.style)
-        else:
-            self.setStyleSheet("background-color: rgb(42, 130, 218)")
+        state = "changed" if self.newLineLineValue != self.initialLineValue else None
+        set_zone_editor_state(self, state)
 
     def event(self, event: QEvent):
         if event.type() == QEvent.KeyPress:
@@ -176,8 +173,9 @@ class EcuZoneLineEdit(QLineEdit):
         return 1
 
     def __setText(self, val):
-        self.initialLineValue = val;
+        self.initialLineValue = val
         super().setText(val)
+        self.textChange(self.text())
 
     def updateText(self, val):
         super().setText(val)
@@ -216,6 +214,9 @@ class EcuZoneLineEdit(QLineEdit):
         self.valueType = ""
         self.initialRaw = ""
         self.clear()
+        set_zone_editor_state(self)
+        if self.rangeToolTip:
+            self.setToolTip(self.rangeToolTip)
 
     def getZoneAndHex(self, virginWrite: bool):
         value = "None"

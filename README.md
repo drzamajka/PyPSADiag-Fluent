@@ -1,4 +1,16 @@
-# PyPSADiag
+# PyPSADiag Fluent
+
+PyPSADiag Fluent is a Python application for sending diagnostic frames over the CAN bus to PSA/Stellantis vehicles, with a redesigned default theme inspired by Windows 11 Fluent Design. It is a fork of [Barracuda09/PyPSADiag](https://github.com/Barracuda09/PyPSADiag).
+
+- Uses Qt's native Windows 11 style when available on Windows 11 and a themed Fusion style on other systems.
+- Use **Theme**, next to **Language**, to switch between **System**, **Light**, and **Dark** while the app is running. The app remembers your choice.
+- The app remembers the last language you select from **Language**. Use `--lang` to choose a language for a single launch.
+- The app remembers the selected interface and the last serial port for Arduino and ELM327 separately.
+- The arrow on **Open Zone File** lists up to six recently opened zone files. Hover over a name to see its full path.
+- A zone read creates a backup in `csv/backups` when the first row with data arrives. **Write CSV File** suggests that backup's name in `csv` when there are rows to export.
+- Puts connection controls and file actions at the top, with the ECU zone editor in the main workspace and a resizable diagnostic log below.
+- Keeps the file and ECU action panels the same width across languages and wraps long action labels.
+- Highlights the **Read** action and distinguishes edited values, invalid input, and missing ECU responses.
 
 **IMPORTANT!**
 -------
@@ -9,12 +21,11 @@ I am not responsible for any damages or injuries resulting from the use of this 
 
 -------
 
-PyPSADiag is an Python application for sending diagnostic frames over CAN-BUS to PSA/Stellantis based cars <br/>
-See for additional Hardware/Info: [ludwig-v arduino-psa-diag](https://github.com/ludwig-v/arduino-psa-diag)
+For information on compatible Arduino hardware, see [ludwig-v/arduino-psa-diag](https://github.com/ludwig-v/arduino-psa-diag).
 
 Currently supporting:
 
-- JSON Configuration for example BSI2010 to setup GUI<br/>[See more JSON Configuration Files](https://github.com/Barracuda09/PyPSADiag/tree/main/json)
+- JSON configuration files for ECUs such as BSI2010. See the [included zone definitions](json).
 - Reading Zones that are listed in JSON Configuration file
 - Saving Zones to CSV file
 - Saving changed Zones (as an list) to ECU
@@ -64,7 +75,7 @@ PIN Calculator tab is able to calculate PIN without a car, if you have relevant 
 
 Use a Release
 -----
-- Get release a from [Download Release](https://github.com/Barracuda09/PyPSADiag/releases) There is Windows, Linux and macOS versions
+- Check [PyPSADiag Fluent releases](https://github.com/drzamajka/PyPSADiag-Fluent/releases) for Windows, Linux, and macOS packages.
 - Extract archive to your hardrive
 - Run with PyPSADiag-windows.exe or any other distibution you downloaded:
 	1. `PyPSADiag-windows.exe --lang nl`
@@ -75,27 +86,20 @@ Use a Release
 
 Build Yourself
 -----
-To build and run **PyPSADiag** locally:
+Run **PyPSADiag Fluent** from source.
 
-- Install Python:
-   Make sure you have **Python 3.12 or newer** installed.  
-   You can check with:  `python --version`
-- Get the code:
-  Clone the repository: `git clone https://github.com/Barracuda09/PyPSADiag.git`
-  <br>
-  OR use this [Download ZIP](https://github.com/Barracuda09/PyPSADiag/archive/refs/heads/main.zip)
-- Enter the project directory: `cd /path/to/PyPSADiag`
-- Create a virtual environment: `python -m venv .venv --prompt PyPSADiag`
-- Activate your virtual environment: 
-   <br>for Windows: `/path/to/PyPSADiag/.venv/Script/activate` 
-   <br>for Linux/MacOS: `source .venv/Script/activate`
-- Install required dependencies, within the path of PyPSADiag: `pip install -r requirements.txt`
-- Run with:
-	1. `python main.py --lang nl`
-	2. `Open Zone File` and select an ECU JSON file
-	3. `Connect` to correct Arduino hardware
-	4. `Read` Zones
-	5. <b> **RISK:** You can save the Zones to the ECU by using the `Write` Button.<br/> **Always Check that these zones look correct** </b>
+1. Install **Python 3.12 or newer**.
+2. Clone the fork with `git clone https://github.com/drzamajka/PyPSADiag-Fluent.git` or [download the ZIP](https://github.com/drzamajka/PyPSADiag-Fluent/archive/refs/heads/main.zip).
+3. Open a terminal in the `PyPSADiag-Fluent` directory and run `python -m venv .venv`.
+4. Activate the environment with `.\.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` on Linux and macOS.
+5. Run `python -m pip install -r requirements.txt` and then `python main.py`.
+
+To preview the interface with the built-in simulator, run `python main.py --simu`. To start with Polish selected, run `python main.py --lang pl`.
+
+To build a local package, run `python -m PyInstaller main.spec` and look in `dist`.
+
+After opening the app, select **Open Zone File** to load an ECU configuration, choose your adapter in **Connection**, and use **Connect** and **Read**. **Write** saves zone values to the ECU. Always check the values before writing.
+
 - On MacOs app bundle will be blocked  because it’s unsigned.
   If you see a security warning, allow it via:<br>
 	`System Settings → Privacy & Security → Allow Anyway`
@@ -125,19 +129,17 @@ Only for translation corrections use this:
 Start PyPSADiag with a specific language:
 - `python main.py --lang nl` --> Run with nl language
 
-Donate
+Support the original project
 ------
 
-If you like my work then please consider making a donation, to support my effort in
-developing this application.<br>
-Many thanks to all who donated already.<br>
+The donation link below supports Marc Postema, the author of the original PyPSADiag.
 
 | PayPal |
 |-------|
 |  [![PayPal](https://img.shields.io/badge/donate-PayPal-blue.svg)](https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=H9AX9N7HWSWXE&item_name=PSADiag&item_number=PSADiag&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donateCC_LG%2egif%3aNonHosted) |
 
-Contact
+Upstream contact
 -------
-If you like to contact me, you can do so by sending an email to:
+To contact the original PyPSADiag author, email:
 
     mpostema09 -at- gmail.com

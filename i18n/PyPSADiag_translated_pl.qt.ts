@@ -4,6 +4,126 @@
 <context>
     <name></name>
     <message>
+        <source>PIN Extractor</source>
+        <translation>Odczyt PIN-u</translation>
+    </message>
+    <message>
+        <source>PIN Calculator</source>
+        <translation>Kalkulator PIN-u</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zamknij</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>Wynik</translation>
+    </message>
+    <message>
+        <source>No result yet</source>
+        <translation>Brak wyniku</translation>
+    </message>
+    <message>
+        <source>Could not open zone file</source>
+        <translation>Nie udało się otworzyć pliku stref</translation>
+    </message>
+    <message>
+        <source>Copy PIN</source>
+        <translation>Kopiuj PIN</translation>
+    </message>
+    <message>
+        <source>Extract PIN</source>
+        <translation>Odczytaj PIN</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Zatrzymaj</translation>
+    </message>
+    <message>
+        <source>Live CAN frames</source>
+        <translation>Ramki CAN na żywo</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Wyczyść</translation>
+    </message>
+    <message>
+        <source>Save log…</source>
+        <translation>Zapisz dziennik…</translation>
+    </message>
+    <message>
+        <source>Payload (hex)</source>
+        <translation>Dane (hex)</translation>
+    </message>
+    <message>
+        <source>Count</source>
+        <translation>Liczba</translation>
+    </message>
+    <message>
+        <source>Last seen</source>
+        <translation>Ostatnio</translation>
+    </message>
+    <message>
+        <source>Challenge</source>
+        <translation>Wyzwanie</translation>
+    </message>
+    <message>
+        <source>Response</source>
+        <translation>Odpowiedź</translation>
+    </message>
+    <message>
+        <source>Total frames: {count}</source>
+        <translation>Liczba ramek: {count}</translation>
+    </message>
+    <message>
+        <source>{name} · Unique payloads: {count}</source>
+        <translation>{name} · Unikalne dane: {count}</translation>
+    </message>
+    <message>
+        <source>Live</source>
+        <translation>Aktywny</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>Bezczynny</translation>
+    </message>
+    <message>
+        <source>Pairs</source>
+        <translation>Pary</translation>
+    </message>
+    <message>
+        <source>Challenge (4 hex bytes)</source>
+        <translation>Wyzwanie (4 bajty hex)</translation>
+    </message>
+    <message>
+        <source>Response (4 hex bytes)</source>
+        <translation>Odpowiedź (4 bajty hex)</translation>
+    </message>
+    <message>
+        <source>Add pair</source>
+        <translation>Dodaj parę</translation>
+    </message>
+    <message>
+        <source>Remove last</source>
+        <translation>Usuń ostatnią</translation>
+    </message>
+    <message>
+        <source>Fill from Extractor</source>
+        <translation>Uzupełnij z odczytu</translation>
+    </message>
+    <message>
+        <source>Clear all</source>
+        <translation>Wyczyść wszystko</translation>
+    </message>
+    <message>
+        <source>PIN calculation</source>
+        <translation>Obliczanie PIN-u</translation>
+    </message>
+    <message>
+        <source>Calculate PIN</source>
+        <translation>Oblicz PIN</translation>
+    </message>
+    <message>
         <location filename="../EcuZoneTreeView.py" line="121"/>
         <source>Zone</source>
         <translation>Strefa</translation>
@@ -17,6 +137,39 @@
         <location filename="../EcuZoneTreeView.py" line="121"/>
         <source>Options</source>
         <translation>Opcje</translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <translation>Połączenie</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Pliki</translation>
+    </message>
+    <message>
+        <source>Search Zones...</source>
+        <translation>Szukaj stref…</translation>
+    </message>
+    <message>
+        <source>ECU Commands</source>
+        <translation>Polecenia ECU</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Język</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Motyw</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Jasny</translation>
+    </message>
+    <message>
+        <location filename="../PyPSADiagGUI.py" line="288"/>
+        <source>Diagnostic Log</source>
+        <translation>Dziennik diagnostyczny</translation>
     </message>
     <message>
         <location filename="../PyPSADiagGUI.py" line="218"/>
@@ -51,7 +204,7 @@
     <message>
         <location filename="../PyPSADiagGUI.py" line="224"/>
         <source>Open Zone File</source>
-        <translation type="unfinished">Otwórz plik kalkulatora</translation>
+        <translation>Otwórz plik stref</translation>
     </message>
     <message>
         <location filename="../PyPSADiagGUI.py" line="225"/>

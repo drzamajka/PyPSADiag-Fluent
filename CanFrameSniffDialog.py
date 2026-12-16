@@ -8,17 +8,19 @@ from typing import Dict, List, Optional, Tuple
 
 import serial
 
-from PySide6.QtCore import Qt, Slot, QTimer
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtCore import QEvent, QSize, Qt, Slot, QTimer
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QGroupBox, QLabel, QLineEdit, QPushButton, QProgressBar,
-    QTableWidget, QTableWidgetItem, QHeaderView,
+    QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea, QSplitter, QWidgetAction,
     QMessageBox, QFileDialog,
 )
 
 from Elm327Sniffer import Elm327Sniffer
 from PINExtractor import PinExtractorWorker, ALPHABET
+from Theme import accent_button_style, navigation_bar_style, panel_style, set_status_style
+from i18n import i18n
 
 
 # 0x072 = challenge (arrives first), 0x0A8 = response.
@@ -143,61 +145,69 @@ class _SnifferTab(QWidget):
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
+        self.framesGroup = QGroupBox()
+        root.addWidget(self.framesGroup)
+        framesLayout = QVBoxLayout(self.framesGroup)
 
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
-
-        self.chalGroup = QGroupBox(
-            f"Challenge"
-            "  —  0 unique payloads")
-        gl = QVBoxLayout(self.chalGroup)
-        gl.setContentsMargins(6, 4, 6, 4)
-        gl.setSpacing(2)
-        self.chalTable = QTableWidget(0, 3)
-        self.chalTable.setHorizontalHeaderLabels(["Payload (hex)", "Count", "Last seen"])
-        h = self.chalTable.horizontalHeader()
-        h.setSectionResizeMode(0, QHeaderView.Stretch)
-        h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.chalTable.verticalHeader().setVisible(False)
-        self.chalTable.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.chalTable.setSelectionBehavior(QTableWidget.SelectRows)
-        self.chalTable.setFont(font)
-        # Cap at ~4 data rows + header; scrollbar appears for more rows.
-        self.chalTable.setMaximumHeight(160)
-        gl.addWidget(self.chalTable)
-        root.addWidget(self.chalGroup)
-
-        self.respGroup = QGroupBox(
-            f"Response"
-            "  —  0 unique payloads")
-        gl = QVBoxLayout(self.respGroup)
-        gl.setContentsMargins(6, 4, 6, 4)
-        gl.setSpacing(2)
-        self.respTable = QTableWidget(0, 3)
-        self.respTable.setHorizontalHeaderLabels(["Payload (hex)", "Count", "Last seen"])
-        h = self.respTable.horizontalHeader()
-        h.setSectionResizeMode(0, QHeaderView.Stretch)
-        h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.respTable.verticalHeader().setVisible(False)
-        self.respTable.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.respTable.setSelectionBehavior(QTableWidget.SelectRows)
-        self.respTable.setFont(font)
-        self.respTable.setMaximumHeight(160)
-        gl.addWidget(self.respTable)
-        root.addWidget(self.respGroup)
+        tables = QSplitter(Qt.Orientation.Horizontal)
+        tables.setChildrenCollapsible(False)
+        challenge, self.chalHeading, self.chalTable = self._frame_table()
+        response, self.respHeading, self.respTable = self._frame_table()
+        tables.addWidget(challenge)
+        tables.addWidget(response)
+        tables.setStretchFactor(0, 1)
+        tables.setStretchFactor(1, 1)
+        framesLayout.addWidget(tables, 1)
 
         status_row = QHBoxLayout()
-        self.totalLabel = QLabel("Total frames: 0    Stream: ● IDLE")
-        status_row.addWidget(self.totalLabel)
-        status_row.addStretch()
+        self.totalLabel = QLabel()
+        self.totalLabel.setWordWrap(True)
+        status_row.addWidget(self.totalLabel, 1)
 
-        self.clearBtn = QPushButton("Clear")
+        self.clearBtn = QPushButton()
         status_row.addWidget(self.clearBtn)
-        self.saveBtn = QPushButton("Save log…")
+        self.saveBtn = QPushButton()
         status_row.addWidget(self.saveBtn)
-        root.addLayout(status_row)
+        framesLayout.addLayout(status_row)
+
+    @staticmethod
+    def _frame_table():
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        heading = QLabel()
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        table = QTableWidget(0, 3)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setAlternatingRowColors(True)
+        table.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        header.setFont(QGuiApplication.font())
+        layout.addWidget(table, 1)
+        return panel, heading, table
+
+    def translate_ui(self):
+        self.framesGroup.setTitle(i18n().tr("Live CAN frames"))
+        self.clearBtn.setText(i18n().tr("Clear"))
+        self.saveBtn.setText(i18n().tr("Save log…"))
+        headers = [i18n().tr("Payload (hex)"), i18n().tr("Count"), i18n().tr("Last seen")]
+        self.chalTable.setHorizontalHeaderLabels(headers)
+        self.respTable.setHorizontalHeaderLabels(headers)
+        self.chalTable.setAccessibleName(i18n().tr("Challenge"))
+        self.respTable.setAccessibleName(i18n().tr("Response"))
+        self._update_table_headings()
+        self._set_stream_status(self._streaming)
+
+    def _update_table_headings(self):
+        template = i18n().tr("{name} · Unique payloads: {count}")
+        for heading, table in ((self.chalHeading, self.chalTable), (self.respHeading, self.respTable)):
+            heading.setText(template.format(name=table.accessibleName(), count=table.rowCount()))
 
     def _wire_signals(self):
         self.clearBtn.clicked.connect(self._on_clear)
@@ -273,11 +283,10 @@ class _SnifferTab(QWidget):
             self._log_callback(f"[Sniffer ERROR] {msg}")
 
     def _set_stream_status(self, live: bool):
-        label = f"Total frames: {self._total_frames}    Stream: ● " + (
-            "LIVE" if live else "IDLE")
-        self.totalLabel.setText(label)
-        self.totalLabel.setStyleSheet(
-            "color: #1a7f37; font-weight: bold;" if live else "color: #888;")
+        count = i18n().tr("Total frames: {count}").format(count=self._total_frames)
+        state = i18n().tr("Live") if live else i18n().tr("Idle")
+        self.totalLabel.setText(f"{count} · {state}")
+        set_status_style(self.totalLabel, "success" if live else None, "font-weight: bold;" if live else "")
 
     @staticmethod
     def _fmt_hex(hex_no_spaces: str) -> str:
@@ -287,14 +296,12 @@ class _SnifferTab(QWidget):
         if not self._dirty:
             return
         self._dirty = False
-        self._refresh_one(self.chalTable, self._agg_chal, self.chalGroup,
-                          CHALLENGE_ID, "Challenge")
-        self._refresh_one(self.respTable, self._agg_resp, self.respGroup,
-                          RESPONSE_ID, "Response")
+        self._refresh_one(self.chalTable, self._agg_chal)
+        self._refresh_one(self.respTable, self._agg_resp)
+        self._update_table_headings()
         self._set_stream_status(self._streaming)
 
-    def _refresh_one(self, table: QTableWidget, agg: _PayloadAggregator,
-                     group: QGroupBox, cid: int, label: str):
+    def _refresh_one(self, table: QTableWidget, agg: _PayloadAggregator):
         rows = list(agg.items_in_order())
         table.setRowCount(len(rows))
         for i, (hx, cnt, _first_ts, last_ts) in enumerate(rows):
@@ -307,8 +314,6 @@ class _SnifferTab(QWidget):
             table.setItem(i, 0, pl_item)
             table.setItem(i, 1, cnt_item)
             table.setItem(i, 2, ts_item)
-        group.setTitle(
-            f"{label}  —  {len(rows)} unique payloads")
 
     def latest_pairs(self, n: int = 4) -> List[Tuple[bytes, bytes]]:
         return _pair_by_timestamp(
@@ -329,12 +334,10 @@ class _SnifferTab(QWidget):
 # ── PIN Calculator (manual paste) ──────────────────────────────────────────
 
 class _PairRowWidgets:
-    __slots__ = ("chal_edit", "resp_edit", "chal_ok", "resp_ok")
-    def __init__(self, chal_edit, resp_edit, chal_ok, resp_ok):
+    __slots__ = ("chal_edit", "resp_edit")
+    def __init__(self, chal_edit, resp_edit):
         self.chal_edit = chal_edit
         self.resp_edit = resp_edit
-        self.chal_ok = chal_ok
-        self.resp_ok = resp_ok
 
 
 class _ExtractorTab(QWidget):
@@ -352,6 +355,8 @@ class _ExtractorTab(QWidget):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(12)
 
         note = QLabel(
             "Manual PIN Calculator. Paste Challenge-Response pairs for calculation.<br>"
@@ -360,101 +365,130 @@ class _ExtractorTab(QWidget):
         note.setWordWrap(True)
         root.addWidget(note)
 
-        self.pairsGroup = QGroupBox("Pairs")
-        self.pairsGrid = QGridLayout(self.pairsGroup)
-        self.pairsGrid.addWidget(QLabel("<b>#</b>"), 0, 0)
-        self.pairsGrid.addWidget(QLabel("<b>Challenge (4 hex bytes)</b>"), 0, 1)
-        self.pairsGrid.addWidget(QLabel("<b>Response (4 hex bytes)</b>"), 0, 2)
-        root.addWidget(self.pairsGroup)
+        self.pairsGroup = QGroupBox()
+        pairsLayout = QVBoxLayout(self.pairsGroup)
+        root.addWidget(self.pairsGroup, 1)
 
         btns = QHBoxLayout()
-        self.addRowBtn = QPushButton("+ Add pair")
+        self.addRowBtn = QPushButton()
         self.addRowBtn.clicked.connect(self._add_row)
         btns.addWidget(self.addRowBtn)
-        self.delRowBtn = QPushButton("− Remove last")
+        self.delRowBtn = QPushButton()
         self.delRowBtn.clicked.connect(self._remove_row)
         btns.addWidget(self.delRowBtn)
-        self.autoFillBtn = QPushButton("↻ Auto-fill from Extractor tab")
+        self.autoFillBtn = QPushButton()
         self.autoFillBtn.clicked.connect(self._auto_fill_from_sniffer)
         btns.addWidget(self.autoFillBtn)
-        self.clearAllBtn = QPushButton("✕ Clear all")
+        self.clearAllBtn = QPushButton()
         self.clearAllBtn.clicked.connect(self._clear_all)
-        btns.addWidget(self.clearAllBtn)
         btns.addStretch()
-        root.addLayout(btns)
+        btns.addWidget(self.clearAllBtn)
+        pairsLayout.addLayout(btns)
 
-        ext_group = QGroupBox(
-            "PIN calculation")
-        ext_layout = QVBoxLayout(ext_group)
-        ext_btn_row = QHBoxLayout()
-        self.extractBtn = QPushButton("⚡ Calculate PIN")
+        entries = QWidget()
+        self.pairsGrid = QGridLayout(entries)
+        self.pairsGrid.setContentsMargins(0, 0, 0, 0)
+        self.pairsGrid.setAlignment(Qt.AlignTop)
+        self.pairsGrid.setColumnStretch(1, 1)
+        self.pairsGrid.setColumnStretch(2, 1)
+        self.challengeLabel = QLabel()
+        self.responseLabel = QLabel()
+        self.challengeLabel.setWordWrap(True)
+        self.responseLabel.setWordWrap(True)
+        self.pairsGrid.addWidget(QLabel("#"), 0, 0)
+        self.pairsGrid.addWidget(self.challengeLabel, 0, 1)
+        self.pairsGrid.addWidget(self.responseLabel, 0, 2)
+        self.pairsScroll = QScrollArea()
+        self.pairsScroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.pairsScroll.setWidgetResizable(True)
+        self.pairsScroll.setMinimumHeight(116)
+        self.pairsScroll.setWidget(entries)
+        pairsLayout.addWidget(self.pairsScroll, 1)
+
+        self.calculationGroup = QGroupBox()
+        ext_layout = QHBoxLayout(self.calculationGroup)
+        self.extractBtn = QPushButton()
         self.extractBtn.clicked.connect(self._start_extraction)
-        ext_btn_row.addWidget(self.extractBtn)
-        self.stopExtractBtn = QPushButton("■ Stop")
+        ext_layout.addWidget(self.extractBtn)
+        self.stopExtractBtn = QPushButton()
         self.stopExtractBtn.setEnabled(False)
         self.stopExtractBtn.clicked.connect(self._stop_extraction)
-        ext_btn_row.addWidget(self.stopExtractBtn)
-        ext_btn_row.addStretch()
-        ext_layout.addLayout(ext_btn_row)
+        ext_layout.addWidget(self.stopExtractBtn)
 
         self.progress = QProgressBar()
         self.progress.setMaximum(36 ** 4)
         self.progress.setValue(0)
         self.progress.setFormat("%v / %m  (%p%)")
-        ext_layout.addWidget(self.progress)
+        ext_layout.addWidget(self.progress, 1)
 
-        root.addWidget(ext_group)
+        root.addWidget(self.calculationGroup)
 
-        res_group = QGroupBox("Result")
-        rl = QVBoxLayout(res_group)
-        self.resultLabel = QLabel("<i>(no run yet)</i>")
-        f = QFont("Consolas", 11)
-        f.setStyleHint(QFont.Monospace)
-        self.resultLabel.setFont(f)
+        self.resultGroup = QGroupBox()
+        rl = QHBoxLayout(self.resultGroup)
+        self._empty_result = ""
+        self.resultLabel = QLabel()
+        self.resultLabel.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.resultLabel.setWordWrap(True)
-        self.resultLabel.setMinimumHeight(40)
-        self.resultLabel.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.resultLabel.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.resultLabel.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        rl.addWidget(self.resultLabel)
-        self.copyBtn = QPushButton("📋 Copy PIN to clipboard")
+        rl.addWidget(self.resultLabel, 1)
+        self.copyBtn = QPushButton()
         self.copyBtn.setEnabled(False)
         self.copyBtn.clicked.connect(self._copy_pin)
         rl.addWidget(self.copyBtn)
-        root.addWidget(res_group)
+        root.addWidget(self.resultGroup)
+
+    def translate_ui(self):
+        self.pairsGroup.setTitle(i18n().tr("Pairs"))
+        self.challengeLabel.setText(i18n().tr("Challenge (4 hex bytes)"))
+        self.responseLabel.setText(i18n().tr("Response (4 hex bytes)"))
+        self.addRowBtn.setText(i18n().tr("Add pair"))
+        self.delRowBtn.setText(i18n().tr("Remove last"))
+        self.autoFillBtn.setText(i18n().tr("Fill from Extractor"))
+        self.clearAllBtn.setText(i18n().tr("Clear all"))
+        self.calculationGroup.setTitle(i18n().tr("PIN calculation"))
+        self.extractBtn.setText(i18n().tr("Calculate PIN"))
+        self.stopExtractBtn.setText(i18n().tr("Stop"))
+        self.resultGroup.setTitle(i18n().tr("Result"))
+        self.copyBtn.setText(i18n().tr("Copy PIN"))
+        empty_result = f"<i>{i18n().tr('No result yet')}</i>"
+        if self.resultLabel.text() == self._empty_result:
+            self.resultLabel.setText(empty_result)
+        self._empty_result = empty_result
 
     def _add_row(self):
         idx = len(self._rows)
         if idx >= 16:
             return
         row = idx + 1
-        num_label = QLabel(f"{row}")
-        chal_edit = QLineEdit()
-        chal_edit.setPlaceholderText("e.g. 00 00 00 00")
-        chal_edit.setFont(self._mono())
-        resp_edit = QLineEdit()
-        resp_edit.setPlaceholderText("e.g. FF FF FF FF")
-        resp_edit.setFont(self._mono())
-        chal_ok = QLabel(" ")
-        resp_ok = QLabel(" ")
-
-        chal_edit.textChanged.connect(
-            lambda t, lbl=chal_ok: self._validate(t, lbl))
-        resp_edit.textChanged.connect(
-            lambda t, lbl=resp_ok: self._validate(t, lbl))
-
-        self.pairsGrid.addWidget(num_label, row, 0)
+        chal_edit = self._pair_input("e.g. 00 00 00 00")
+        resp_edit = self._pair_input("e.g. FF FF FF FF")
+        self.pairsGrid.addWidget(QLabel(f"{row}"), row, 0)
         self.pairsGrid.addWidget(chal_edit, row, 1)
         self.pairsGrid.addWidget(resp_edit, row, 2)
-        self.pairsGrid.addWidget(chal_ok, row, 3)
-        self.pairsGrid.addWidget(resp_ok, row, 4)
+        self._rows.append(_PairRowWidgets(chal_edit, resp_edit))
 
-        self._rows.append(_PairRowWidgets(chal_edit, resp_edit, chal_ok, resp_ok))
+    def _pair_input(self, placeholder):
+        edit = QLineEdit()
+        edit.setPlaceholderText(placeholder)
+        font = QFont("Consolas")
+        font.setStyleHint(QFont.Monospace)
+        edit.setFont(font)
+
+        indicator = QLabel()
+        indicator.setAlignment(Qt.AlignCenter)
+        indicator.setAttribute(Qt.WA_TransparentForMouseEvents)
+        action = QWidgetAction(edit)
+        action.setDefaultWidget(indicator)
+        edit.addAction(action, QLineEdit.ActionPosition.TrailingPosition)
+        edit.textChanged.connect(lambda text: self._validate(text, indicator))
+        return edit
 
     def _remove_row(self):
         if not self._rows:
             return
         idx = len(self._rows)
-        for col in range(5):
+        for col in range(self.pairsGrid.columnCount()):
             item = self.pairsGrid.itemAtPosition(idx, col)
             if item and item.widget():
                 w = item.widget()
@@ -467,26 +501,20 @@ class _ExtractorTab(QWidget):
         b = _hex_to_bytes4(text)
         if b is not None:
             label.setText("✓")
-            label.setStyleSheet("color: #1a7f37;")
+            set_status_style(label, "success")
         elif text.strip():
             label.setText("✗")
-            label.setStyleSheet("color: #b71c1c;")
+            set_status_style(label, "error")
         else:
-            label.setText(" ")
-            label.setStyleSheet("")
-
-    @staticmethod
-    def _mono() -> QFont:
-        f = QFont("Consolas")
-        f.setStyleHint(QFont.Monospace)
-        return f
+            label.clear()
+            set_status_style(label)
 
     @Slot()
     def _clear_all(self):
         for r in self._rows:
             r.chal_edit.clear()
             r.resp_edit.clear()
-        self.resultLabel.setText("<i>(no run yet)</i>")
+        self.resultLabel.setText(self._empty_result)
         self.copyBtn.setEnabled(False)
         self.progress.setValue(0)
 
@@ -642,78 +670,64 @@ class _AutoExtractorTab(QWidget):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 6, 8, 6)
-        root.setSpacing(4)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(12)
 
         note = QLabel(
             "<b>Automatic PIN extraction.</b><br>"
-            "Press <b>▶ Extract PIN</b> and turn ignition to <b>ON</b>.  "
+            "Press <b>Extract PIN</b> and turn ignition to <b>ON</b>.  "
             "If only a single pair is captured - switch ignition ON/OFF to capture more, then use PIN Calculator.")
         note.setWordWrap(True)
         root.addWidget(note)
 
         btn_row = QHBoxLayout()
-        self.extractBtn = QPushButton("▶ Extract PIN")
-        big_font = QFont()
-        big_font.setPointSize(12)
-        big_font.setBold(True)
-        self.extractBtn.setFont(big_font)
-        self.extractBtn.setMinimumHeight(34)
+        self.extractBtn = QPushButton()
         self.extractBtn.clicked.connect(self._on_extract_clicked)
-        btn_row.addWidget(self.extractBtn, 2)
+        btn_row.addWidget(self.extractBtn)
 
-        self.stopBtn = QPushButton("■ Stop")
-        self.stopBtn.setFont(big_font)
-        self.stopBtn.setMinimumHeight(34)
+        self.stopBtn = QPushButton()
         self.stopBtn.setEnabled(False)
         self.stopBtn.clicked.connect(self._on_stop_clicked)
-        btn_row.addWidget(self.stopBtn, 1)
+        btn_row.addWidget(self.stopBtn)
+        btn_row.addStretch()
         root.addLayout(btn_row)
 
-        # status + detail share a row to save vertical space
-        info_row = QHBoxLayout()
-        info_row.setContentsMargins(0, 0, 0, 0)
-        info_row.setSpacing(8)
+        self.resultGroup = QGroupBox()
+        resultLayout = QVBoxLayout(self.resultGroup)
+        statusLayout = QHBoxLayout()
         self.statusLabel = QLabel("")
-        f = QFont("Consolas", 11)
-        f.setStyleHint(QFont.Monospace)
-        self.statusLabel.setFont(f)
-        self.statusLabel.setStyleSheet("color: white; padding: 1px;")
-        info_row.addWidget(self.statusLabel)
+        self.statusLabel.setWordWrap(True)
+        statusLayout.addWidget(self.statusLabel)
         self.detailLabel = QLabel("")
-        self.detailLabel.setStyleSheet("color: white;")
-        info_row.addWidget(self.detailLabel, 1)
-        root.addLayout(info_row)
+        self.detailLabel.setWordWrap(True)
+        statusLayout.addWidget(self.detailLabel, 1)
+        resultLayout.addLayout(statusLayout)
 
-        res_group = QGroupBox("Result")
-        rl = QVBoxLayout(res_group)
-        rl.setContentsMargins(8, 4, 8, 4)
-        rl.setSpacing(4)
-        self.resultLabel = QLabel("<i>(idle)</i>")
-        rf = QFont("Consolas", 11)
-        rf.setStyleHint(QFont.Monospace)
-        self.resultLabel.setFont(rf)
+        resultRow = QHBoxLayout()
+        self._empty_result = ""
+        self.resultLabel = QLabel()
+        self.resultLabel.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.resultLabel.setWordWrap(True)
-        # Stable min-height — keeps the panel from jumping on text change.
-        self.resultLabel.setMinimumHeight(28)
-        self.resultLabel.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.resultLabel.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.resultLabel.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        rl.addWidget(self.resultLabel)
-        self.copyBtn = QPushButton("📋 Copy PIN to clipboard")
+        resultRow.addWidget(self.resultLabel, 1)
+        self.copyBtn = QPushButton()
         self.copyBtn.setEnabled(False)
         self.copyBtn.clicked.connect(self._copy_pin)
-        rl.addWidget(self.copyBtn)
-        root.addWidget(res_group)
+        resultRow.addWidget(self.copyBtn)
+        resultLayout.addLayout(resultRow)
+        root.addWidget(self.resultGroup)
+        root.addWidget(self._sniffer_tab, 1)
 
-        sniffer_group = QGroupBox("Live CAN frames")
-        sg_layout = QVBoxLayout(sniffer_group)
-        sg_layout.setContentsMargins(6, 4, 6, 4)
-        sg_layout.setSpacing(2)
-        sg_layout.addWidget(self._sniffer_tab)
-        root.addWidget(sniffer_group)
-        # Any spare vertical space goes to the bottom — keeps the tables
-        # locked to their single-row height instead of growing.
-        root.addStretch(1)
+    def translate_ui(self):
+        self.extractBtn.setText(i18n().tr("Extract PIN"))
+        self.stopBtn.setText(i18n().tr("Stop"))
+        self.resultGroup.setTitle(i18n().tr("Result"))
+        self.copyBtn.setText(i18n().tr("Copy PIN"))
+        empty_result = f"<i>{i18n().tr('No result yet')}</i>"
+        if self.resultLabel.text() == self._empty_result:
+            self.resultLabel.setText(empty_result)
+        self._empty_result = empty_result
 
     def shutdown(self):
         if self._state != self.STATE_IDLE:
@@ -879,7 +893,7 @@ class _AutoExtractorTab(QWidget):
             self._worker.wait(2000)
         self._stop_animation()
         self.detailLabel.setText("")
-        self.resultLabel.setText("<i>(idle)</i>")
+        self.resultLabel.setText(self._empty_result)
         self.copyBtn.setEnabled(False)
         self._state = self.STATE_IDLE
         self.extractBtn.setEnabled(True)
@@ -946,31 +960,72 @@ class CanFrameSniffDialog(QDialog):
     def __init__(self, serial_port: serial.Serial, log_callback=None,
                  parent=None):
         super().__init__(parent)
-        self.setWindowTitle("PIN Extractor")
-        # Sized to fit on 1366×768 / 1920×1080 with taskbar — user can grow.
-        self.setMinimumSize(820, 680)
-        self.resize(900, 740)
+        self.setMinimumWidth(600)
         self.setModal(False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
 
         self.snifferTab     = _SnifferTab(serial_port, log_callback, self)
         self.autoExtractTab = _AutoExtractorTab(self.snifferTab, self)
         self.calculatorTab  = _ExtractorTab(self.snifferTab, self)
 
-        self.tabs.addTab(self.autoExtractTab, "PIN Extractor")
-        self.tabs.addTab(self.calculatorTab,  "PIN Calculator")
+        self.tabs.addTab(self.autoExtractTab, "")
+        self.tabs.addTab(self.calculatorTab, "")
         layout.addWidget(self.tabs)
 
         bottom = QHBoxLayout()
+        bottom.setContentsMargins(16, 0, 16, 12)
         bottom.addStretch()
-        self.closeBtn = QPushButton("Close")
+        self.closeBtn = QPushButton()
         self.closeBtn.clicked.connect(self.close)
         bottom.addWidget(self.closeBtn)
         layout.addLayout(bottom)
+        self._panels = (
+            self.snifferTab.framesGroup,
+            self.autoExtractTab.resultGroup,
+            self.calculatorTab.pairsGroup,
+            self.calculatorTab.calculationGroup,
+            self.calculatorTab.resultGroup,
+        )
+        self._primary_buttons = (self.autoExtractTab.extractBtn, self.calculatorTab.extractBtn)
+        self._apply_theme()
+        self._translate_ui()
+        available = self.screen().availableGeometry().size()
+        self.resize(QSize(880, 600).boundedTo(available - QSize(40, 56)))
+
+    def _apply_theme(self):
+        # Refresh the pages as well as the styled tab bar after a palette change.
+        self.tabs.setPalette(self.palette())
+        self.tabs.tabBar().setStyleSheet(navigation_bar_style("QTabBar", "QTabBar::tab"))
+        cardStyle = panel_style()
+        for panel in self._panels:
+            panel.setStyleSheet(cardStyle)
+        primaryStyle = accent_button_style()
+        for button in self._primary_buttons:
+            button.setStyleSheet(primaryStyle)
+
+    def _translate_ui(self):
+        self.setWindowTitle(i18n().tr("PIN Extractor"))
+        self.tabs.setTabText(0, i18n().tr("PIN Extractor"))
+        self.tabs.setTabText(1, i18n().tr("PIN Calculator"))
+        self.closeBtn.setText(i18n().tr("Close"))
+        self.snifferTab.translate_ui()
+        self.autoExtractTab.translate_ui()
+        self.calculatorTab.translate_ui()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if not hasattr(self, "_panels"):
+            return
+        if event.type() == QEvent.Type.PaletteChange:
+            self._apply_theme()
+        elif event.type() == QEvent.Type.LanguageChange:
+            self._translate_ui()
 
     def closeEvent(self, event):
         self.autoExtractTab.shutdown()

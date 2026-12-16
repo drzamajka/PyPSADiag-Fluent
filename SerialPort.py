@@ -43,7 +43,8 @@ class SerialPort():
         self.logger = logger
 
     # Get available Serial ports and put it in Combobox
-    def fillPortNameCombobox(self, combobox):
+    @staticmethod
+    def fillPortNameCombobox(combobox):
         combobox.clear()
         comPorts = serial.tools.list_ports.comports()
         nameList = sorted((port.device for port in comPorts),
