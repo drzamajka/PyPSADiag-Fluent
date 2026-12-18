@@ -21,7 +21,7 @@
 
 from PySide6.QtGui import QKeyEvent, QAction, QIcon
 from PySide6.QtCore import Qt, Slot, QEvent, QSize, QPoint
-from PySide6.QtWidgets import QComboBox, QMenu
+from PySide6.QtWidgets import QComboBox, QMenu, QStyle, QStyleOptionComboBox
 
 from Theme import set_zone_editor_state
 from i18n import i18n
@@ -31,12 +31,10 @@ class EcuZoneComboBox(QComboBox):
     """
     initialValue = 0
     newValue = 0
-    _popup_style = "combobox-popup: 3;"
     zoneObject = {}
     itemReadOnly = False
     def __init__(self, parent, zoneObject: dict, readOnly: bool):
         super(EcuZoneComboBox, self).__init__(parent)
-        self.setStyleSheet(self._popup_style)
         self.setFocusPolicy(Qt.StrongFocus)
         self.itemReadOnly = readOnly
         self.zoneObject = zoneObject
@@ -64,7 +62,7 @@ class EcuZoneComboBox(QComboBox):
             self.newValue = index
 
         state = "changed" if self.newValue != self.initialValue else None
-        set_zone_editor_state(self, state, self._popup_style)
+        set_zone_editor_state(self, state)
 
     @Slot()
     def contextMenu(self, pos: QPoint):
@@ -102,6 +100,30 @@ class EcuZoneComboBox(QComboBox):
         if self.hasFocus():
             super().wheelEvent(e);
 
+    def showPopup(self):
+        super().showPopup()
+        popup = self.view().window()
+        if popup.windowType() != Qt.WindowType.Popup or not popup.isVisible():
+            return
+
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        frame = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxFrame, self,
+        )
+        rect = self.rect()
+        geometry = popup.geometry()
+        # Match the painted frame, since the table cell adds a margin around the editor.
+        available = self.screen().availableGeometry()
+        geometry.setWidth(min(frame.width(), available.width()))
+        left = self.mapToGlobal(frame.topLeft()).x()
+        geometry.moveLeft(max(available.left(), min(left, available.right() - geometry.width() + 1)))
+        if geometry.top() >= self.mapToGlobal(rect.bottomLeft()).y():
+            geometry.translate(0, frame.bottom() - rect.bottom())
+        elif geometry.bottom() <= self.mapToGlobal(rect.topLeft()).y():
+            geometry.translate(0, frame.top())
+        popup.setGeometry(geometry)
+
     def getDescriptionName(self):
         return self.zoneObject["name"]
 
@@ -118,7 +140,7 @@ class EcuZoneComboBox(QComboBox):
     def setCurrentIndex(self, val):
         self.initialValue = val
         super().setCurrentIndex(val)
-        set_zone_editor_state(self, base_style=self._popup_style)
+        set_zone_editor_state(self)
 
     def isComboBoxChanged(self, virginWrite: bool):
         return self.isEnabled() and not(self.itemReadOnly) and self.initialValue != self.currentIndex()

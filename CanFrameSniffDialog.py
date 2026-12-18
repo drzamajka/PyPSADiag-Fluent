@@ -9,17 +9,18 @@ from typing import Dict, List, Optional, Tuple
 import serial
 
 from PySide6.QtCore import QEvent, QSize, Qt, Slot, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QDialog, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QGroupBox, QLabel, QLineEdit, QPushButton, QProgressBar,
+    QLabel, QLineEdit, QPushButton, QProgressBar,
     QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea, QSplitter, QWidgetAction,
     QMessageBox, QFileDialog,
 )
 
 from Elm327Sniffer import Elm327Sniffer
 from PINExtractor import PinExtractorWorker, ALPHABET
-from Theme import accent_button_style, navigation_bar_style, panel_style, set_status_style
+from SectionPanel import SectionPanel
+from Theme import set_status_style
 from i18n import i18n
 
 
@@ -145,9 +146,9 @@ class _SnifferTab(QWidget):
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        self.framesGroup = QGroupBox()
-        root.addWidget(self.framesGroup)
-        framesLayout = QVBoxLayout(self.framesGroup)
+        framesLayout = QVBoxLayout()
+        self.framesPanel = SectionPanel(framesLayout)
+        root.addWidget(self.framesPanel)
 
         tables = QSplitter(Qt.Orientation.Horizontal)
         tables.setChildrenCollapsible(False)
@@ -193,7 +194,7 @@ class _SnifferTab(QWidget):
         return panel, heading, table
 
     def translate_ui(self):
-        self.framesGroup.setTitle(i18n().tr("Live CAN frames"))
+        self.framesPanel.set_title(i18n().tr("Live CAN frames"))
         self.clearBtn.setText(i18n().tr("Clear"))
         self.saveBtn.setText(i18n().tr("Save log…"))
         headers = [i18n().tr("Payload (hex)"), i18n().tr("Count"), i18n().tr("Last seen")]
@@ -365,9 +366,9 @@ class _ExtractorTab(QWidget):
         note.setWordWrap(True)
         root.addWidget(note)
 
-        self.pairsGroup = QGroupBox()
-        pairsLayout = QVBoxLayout(self.pairsGroup)
-        root.addWidget(self.pairsGroup, 1)
+        pairsLayout = QVBoxLayout()
+        self.pairsPanel = SectionPanel(pairsLayout)
+        root.addWidget(self.pairsPanel, 1)
 
         btns = QHBoxLayout()
         self.addRowBtn = QPushButton()
@@ -386,6 +387,7 @@ class _ExtractorTab(QWidget):
         pairsLayout.addLayout(btns)
 
         entries = QWidget()
+        entries.setBackgroundRole(QPalette.ColorRole.Base)
         self.pairsGrid = QGridLayout(entries)
         self.pairsGrid.setContentsMargins(0, 0, 0, 0)
         self.pairsGrid.setAlignment(Qt.AlignTop)
@@ -405,8 +407,8 @@ class _ExtractorTab(QWidget):
         self.pairsScroll.setWidget(entries)
         pairsLayout.addWidget(self.pairsScroll, 1)
 
-        self.calculationGroup = QGroupBox()
-        ext_layout = QHBoxLayout(self.calculationGroup)
+        ext_layout = QHBoxLayout()
+        self.calculationPanel = SectionPanel(ext_layout)
         self.extractBtn = QPushButton()
         self.extractBtn.clicked.connect(self._start_extraction)
         ext_layout.addWidget(self.extractBtn)
@@ -421,10 +423,10 @@ class _ExtractorTab(QWidget):
         self.progress.setFormat("%v / %m  (%p%)")
         ext_layout.addWidget(self.progress, 1)
 
-        root.addWidget(self.calculationGroup)
+        root.addWidget(self.calculationPanel)
 
-        self.resultGroup = QGroupBox()
-        rl = QHBoxLayout(self.resultGroup)
+        rl = QHBoxLayout()
+        self.resultPanel = SectionPanel(rl)
         self._empty_result = ""
         self.resultLabel = QLabel()
         self.resultLabel.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
@@ -436,20 +438,20 @@ class _ExtractorTab(QWidget):
         self.copyBtn.setEnabled(False)
         self.copyBtn.clicked.connect(self._copy_pin)
         rl.addWidget(self.copyBtn)
-        root.addWidget(self.resultGroup)
+        root.addWidget(self.resultPanel)
 
     def translate_ui(self):
-        self.pairsGroup.setTitle(i18n().tr("Pairs"))
+        self.pairsPanel.set_title(i18n().tr("Pairs"))
         self.challengeLabel.setText(i18n().tr("Challenge (4 hex bytes)"))
         self.responseLabel.setText(i18n().tr("Response (4 hex bytes)"))
         self.addRowBtn.setText(i18n().tr("Add pair"))
         self.delRowBtn.setText(i18n().tr("Remove last"))
         self.autoFillBtn.setText(i18n().tr("Fill from Extractor"))
         self.clearAllBtn.setText(i18n().tr("Clear all"))
-        self.calculationGroup.setTitle(i18n().tr("PIN calculation"))
+        self.calculationPanel.set_title(i18n().tr("PIN calculation"))
         self.extractBtn.setText(i18n().tr("Calculate PIN"))
         self.stopExtractBtn.setText(i18n().tr("Stop"))
-        self.resultGroup.setTitle(i18n().tr("Result"))
+        self.resultPanel.set_title(i18n().tr("Result"))
         self.copyBtn.setText(i18n().tr("Copy PIN"))
         empty_result = f"<i>{i18n().tr('No result yet')}</i>"
         if self.resultLabel.text() == self._empty_result:
@@ -692,8 +694,8 @@ class _AutoExtractorTab(QWidget):
         btn_row.addStretch()
         root.addLayout(btn_row)
 
-        self.resultGroup = QGroupBox()
-        resultLayout = QVBoxLayout(self.resultGroup)
+        resultLayout = QVBoxLayout()
+        self.resultPanel = SectionPanel(resultLayout)
         statusLayout = QHBoxLayout()
         self.statusLabel = QLabel("")
         self.statusLabel.setWordWrap(True)
@@ -716,13 +718,13 @@ class _AutoExtractorTab(QWidget):
         self.copyBtn.clicked.connect(self._copy_pin)
         resultRow.addWidget(self.copyBtn)
         resultLayout.addLayout(resultRow)
-        root.addWidget(self.resultGroup)
+        root.addWidget(self.resultPanel)
         root.addWidget(self._sniffer_tab, 1)
 
     def translate_ui(self):
         self.extractBtn.setText(i18n().tr("Extract PIN"))
         self.stopBtn.setText(i18n().tr("Stop"))
-        self.resultGroup.setTitle(i18n().tr("Result"))
+        self.resultPanel.set_title(i18n().tr("Result"))
         self.copyBtn.setText(i18n().tr("Copy PIN"))
         empty_result = f"<i>{i18n().tr('No result yet')}</i>"
         if self.resultLabel.text() == self._empty_result:
@@ -985,29 +987,11 @@ class CanFrameSniffDialog(QDialog):
         self.closeBtn.clicked.connect(self.close)
         bottom.addWidget(self.closeBtn)
         layout.addLayout(bottom)
-        self._panels = (
-            self.snifferTab.framesGroup,
-            self.autoExtractTab.resultGroup,
-            self.calculatorTab.pairsGroup,
-            self.calculatorTab.calculationGroup,
-            self.calculatorTab.resultGroup,
-        )
-        self._primary_buttons = (self.autoExtractTab.extractBtn, self.calculatorTab.extractBtn)
-        self._apply_theme()
+        self.autoExtractTab.extractBtn.setProperty("primaryAction", True)
+        self.calculatorTab.extractBtn.setProperty("primaryAction", True)
         self._translate_ui()
         available = self.screen().availableGeometry().size()
         self.resize(QSize(880, 600).boundedTo(available - QSize(40, 56)))
-
-    def _apply_theme(self):
-        # Refresh the pages as well as the styled tab bar after a palette change.
-        self.tabs.setPalette(self.palette())
-        self.tabs.tabBar().setStyleSheet(navigation_bar_style("QTabBar", "QTabBar::tab"))
-        cardStyle = panel_style()
-        for panel in self._panels:
-            panel.setStyleSheet(cardStyle)
-        primaryStyle = accent_button_style()
-        for button in self._primary_buttons:
-            button.setStyleSheet(primaryStyle)
 
     def _translate_ui(self):
         self.setWindowTitle(i18n().tr("PIN Extractor"))
@@ -1020,11 +1004,7 @@ class CanFrameSniffDialog(QDialog):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if not hasattr(self, "_panels"):
-            return
-        if event.type() == QEvent.Type.PaletteChange:
-            self._apply_theme()
-        elif event.type() == QEvent.Type.LanguageChange:
+        if event.type() == QEvent.Type.LanguageChange and hasattr(self, "closeBtn"):
             self._translate_ui()
 
     def closeEvent(self, event):

@@ -1,0 +1,64 @@
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Resolve build version
+        id: version
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          from runpy import run_path
+
+          version_file = Path("version.py")
+          version = run_path(str(version_file))["VERSION"]
+          if version == "source":
+              revision = os.environ["GITHUB_SHA"][:7]
+              version = f"dev.{os.environ['GITHUB_RUN_NUMBER']}.{revision}"
+              version_file.write_text(f"VERSION = {version!r}\n", encoding="utf-8")
+
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", version):
+              raise SystemExit(f"Invalid build version: {version!r}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"archive=PyPSADiag-Windows-{version}.zip", file=output)
+
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build Windows executable
+        run: python -m PyInstaller main.spec
+
+      - name: Archive Windows package
+        env:
+          WINDOWS_ARCHIVE: ${{ steps.version.outputs.archive }}
+        run: |
+          Rename-Item -LiteralPath 'dist/PyPSADiag/PyPSADiag.exe' -NewName 'PyPSADiag-windows.exe'
+          tar -a -c -f "$env:WINDOWS_ARCHIVE" -C dist PyPSADiag
+
+      - name: Upload Windows ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.version.outputs.archive }}
+          archive: false
+          if-no-files-found: error

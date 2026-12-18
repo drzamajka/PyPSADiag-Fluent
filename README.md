@@ -1,16 +1,10 @@
 # PyPSADiag Fluent
 
-PyPSADiag Fluent is a Python application for sending diagnostic frames over the CAN bus to PSA/Stellantis vehicles, with a redesigned default theme inspired by Windows 11 Fluent Design. It is a fork of [Barracuda09/PyPSADiag](https://github.com/Barracuda09/PyPSADiag).
+PyPSADiag Fluent is a Python application for sending diagnostic frames over the CAN bus to PSA/Stellantis vehicles. It is a fork of [Barracuda09/PyPSADiag](https://github.com/Barracuda09/PyPSADiag).
 
-- Uses Qt's native Windows 11 style when available on Windows 11 and a themed Fusion style on other systems.
-- Use **Theme**, next to **Language**, to switch between **System**, **Light**, and **Dark** while the app is running. The app remembers your choice.
-- The app remembers the last language you select from **Language**. Use `--lang` to choose a language for a single launch.
-- The app remembers the selected interface and the last serial port for Arduino and ELM327 separately.
-- The arrow on **Open Zone File** lists up to six recently opened zone files. Hover over a name to see its full path.
-- A zone read creates a backup in `csv/backups` when the first row with data arrives. **Write CSV File** suggests that backup's name in `csv` when there are rows to export.
-- Puts connection controls and file actions at the top, with the ECU zone editor in the main workspace and a resizable diagnostic log below.
-- Keeps the file and ECU action panels the same width across languages and wraps long action labels.
-- Highlights the **Read** action and distinguishes edited values, invalid input, and missing ECU responses.
+## Differences from upstream
+
+This fork introduces a refreshed interface and minor usability improvements.
 
 **IMPORTANT!**
 -------

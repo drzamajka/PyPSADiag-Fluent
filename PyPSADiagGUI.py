@@ -25,14 +25,14 @@ from PySide6.QtCore import Qt, QSize, Slot, QRegularExpression, QSettings, QTime
 from PySide6.QtGui import (QAction, QActionGroup, QFontDatabase, QIcon,
     QRegularExpressionValidator, QTextLayout, QTextOption)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QGridLayout,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMenuBar, QPushButton, QSizePolicy,
-    QProxyStyle, QSplitter, QStatusBar, QStyle, QStyleOptionButton, QStyleOptionComboBox,
+    QHBoxLayout, QLabel, QLineEdit, QMenu, QMenuBar, QPushButton, QSizePolicy,
+    QSplitter, QStatusBar, QStyle, QStyleOptionButton,
     QStyleOptionMenuItem, QStyleOptionToolButton, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from EcuZoneTreeView  import EcuZoneTreeView
 from HistoryLineEdit import HistoryLineEdit
-from Theme import (COLOR_SCHEMES, accent_button_style, apply_theme, navigation_bar_style, panel_style,
-    refresh_widget_colors, refresh_zone_row_colors)
+from SectionPanel import SectionPanel
+from Theme import COLOR_SCHEMES, apply_theme, refresh_widget_colors, refresh_zone_row_colors
 from i18n import i18n
 from version import VERSION
 
@@ -79,28 +79,6 @@ def set_wrapped_text(button, text, width):
     button.setAccessibleName(text)
 
 
-class _ZoneFileButtonStyle(QProxyStyle):
-    def __init__(self, style_name, button, combo_box):
-        super().__init__(style_name)
-        self.setParent(button)
-        self.comboBox = combo_box
-
-    def pixelMetric(self, metric, option=None, widget=None):
-        if metric == QStyle.PixelMetric.PM_MenuButtonIndicator:
-            combo = self.comboBox
-            comboOption = QStyleOptionComboBox()
-            combo.initStyleOption(comboOption)
-            comboOption.rect.setWidth(SIDE_PANEL_WIDTH)
-            comboOption.rect.setHeight(combo.sizeHint().height())
-            arrow = combo.style().subControlRect(
-                QStyle.ComplexControl.CC_ComboBox, comboOption,
-                QStyle.SubControl.SC_ComboBoxArrow, combo,
-            )
-            if arrow.isValid():
-                return 2 * (comboOption.rect.right() - arrow.center().x())
-        return super().pixelMetric(metric, option, widget)
-
-
 class _ZoneFileMenu(QMenu):
     def showEvent(self, event):
         super().showEvent(event)
@@ -117,8 +95,7 @@ class PyPSADiagGUI(object):
 
     def setCurrentCSVFile(self, path: str):
         filename = os.path.basename(path)
-        margins = self.fileLayout.contentsMargins()
-        width = self.csvFileBox.width() - margins.left() - margins.right()
+        width = self.filePanel.content_width()
         self.currentCSVLabel.setText(wrap_text(filename, self.currentCSVLabel.font(), width))
         self.currentCSVLabel.setAccessibleName(filename)
         self.currentCSVLabel.setToolTip(path)
@@ -130,6 +107,7 @@ class PyPSADiagGUI(object):
         self.themeMode = self.settings.value("appearance/theme", "system", str)
         if self.themeMode not in COLOR_SCHEMES:
             self.themeMode = "system"
+        app.setStyle("Fusion")
         apply_theme(app, self.themeMode)
         if not MainWindow.objectName():
             MainWindow.setObjectName(u"MainWindow")
@@ -153,14 +131,14 @@ class PyPSADiagGUI(object):
         self.wsIpInput = QLineEdit()
         self.portNameComboBox = QComboBox()
         self.ConnectPort = QPushButton()
+        self.ConnectPort.setProperty("primaryAction", True)
         self.SearchConnectPort = QPushButton()
 
         self.DisconnectPort = QPushButton()
         self.openZoneFile = QToolButton()
+        self.openZoneFile.setProperty("splitAction", True)
         self.openZoneFile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.openZoneFile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.openZoneFile.setMinimumHeight(self.openCSVFile.sizeHint().height())
-        self._zoneFileButtonStyle = None
         self.recentZoneMenu = _ZoneFileMenu(self.openZoneFile)
         self.recentZoneMenu.setToolTipsVisible(True)
         self.recentZoneMenu.aboutToShow.connect(self.populateRecentZoneMenu)
@@ -168,6 +146,7 @@ class PyPSADiagGUI(object):
         self.ecuComboBox = QComboBox()
         self.ecuKeyComboBox = QComboBox()
         self.readZone = QPushButton()
+        self.readZone.setProperty("primaryAction", True)
         self.writeZone = QPushButton()
         self.flashEcu = QPushButton()
         self.rebootEcu = QPushButton()
@@ -182,6 +161,12 @@ class PyPSADiagGUI(object):
         self.ecuTxRxLabel = QLabel()
         self.statusbar = QStatusBar()
         self.statusbar.messageChanged.connect(self.statusbarMessageChanged)
+        appIconLabel = QLabel()
+        iconSize = self.statusbar.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize)
+        appIconLabel.setPixmap(
+            app.windowIcon().pixmap(QSize(iconSize, iconSize), MainWindow.devicePixelRatio())
+        )
+        self.statusbar.addPermanentWidget(appIconLabel)
         self.statusbar.addPermanentWidget(self.ecuTxRxLabel)
 
         self.searchZoneLineEdit = QLineEdit()
@@ -216,6 +201,7 @@ class PyPSADiagGUI(object):
         ###################################################
         # Setup Menu bar
         self.mainMenu = QMenuBar()
+        self.mainMenu.setNativeMenuBar(False)
         self.commandsMenu = self.mainMenu.addMenu("")
         self.languageMenu = self.mainMenu.addMenu("")
         self.themeMenu = self.mainMenu.addMenu("")
@@ -257,8 +243,8 @@ class PyPSADiagGUI(object):
         self.setupLanguages(lang_code)
         ###################################################
 
-        self.connectionBox = QGroupBox()
-        connectionLayout = QVBoxLayout(self.connectionBox)
+        connectionLayout = QVBoxLayout()
+        self.connectionPanel = SectionPanel(connectionLayout)
         adapterLayout = QHBoxLayout()
         adapterLayout.addWidget(self.diagtoolTypeComboBox)
         adapterLayout.addWidget(self.canPinsComboBox)
@@ -274,9 +260,10 @@ class PyPSADiagGUI(object):
         connectionActions.addStretch()
         connectionLayout.addLayout(connectionActions)
 
-        self.csvFileBox = QGroupBox()
-        self.csvFileBox.setFixedWidth(SIDE_PANEL_WIDTH)
-        self.fileLayout = QGridLayout(self.csvFileBox)
+        self.fileLayout = QGridLayout()
+        self.fileLayout.setAlignment(Qt.AlignTop)
+        self.filePanel = SectionPanel(self.fileLayout)
+        self.filePanel.setFixedWidth(SIDE_PANEL_WIDTH)
         self.fileLayout.addWidget(self.openCSVFile, 0, 0)
         self.fileLayout.addWidget(self.saveCSVFile, 0, 1)
         self.fileLayout.addWidget(self.syncZoneFiles, 1, 0, 1, 2)
@@ -290,8 +277,8 @@ class PyPSADiagGUI(object):
 
         headerLayout = QHBoxLayout()
         headerLayout.setSpacing(12)
-        headerLayout.addWidget(self.connectionBox, 1)
-        headerLayout.addWidget(self.csvFileBox)
+        headerLayout.addWidget(self.connectionPanel, 1)
+        headerLayout.addWidget(self.filePanel)
 
         searchLayout = QHBoxLayout()
         searchLayout.addWidget(self.searchZoneLineEdit, 1)
@@ -329,8 +316,8 @@ class PyPSADiagGUI(object):
         zonesLayout.addLayout(treeLayout, 1)
         zonesLayout.addWidget(zonePanel)
 
-        self.logBox = QGroupBox()
-        logLayout = QVBoxLayout(self.logBox)
+        logLayout = QVBoxLayout()
+        self.logPanel = SectionPanel(logLayout)
         logLayout.addWidget(self.output, 1)
         commandLayout = QHBoxLayout()
         commandLayout.addWidget(self.command, 1)
@@ -340,7 +327,7 @@ class PyPSADiagGUI(object):
         workspace = QSplitter(Qt.Orientation.Vertical)
         workspace.setChildrenCollapsible(False)
         workspace.addWidget(zones)
-        workspace.addWidget(self.logBox)
+        workspace.addWidget(self.logPanel)
         workspace.setSizes([420, 190])
 
         if scan:
@@ -366,7 +353,6 @@ class PyPSADiagGUI(object):
         self.themeRefresh.setSingleShot(True)
         self.themeRefresh.timeout.connect(self.refreshTheme)
         app.styleHints().colorSchemeChanged.connect(self.themeRefresh.start)
-        self.applyThemeStyles()
         self.translateGUI()
 
         MainWindow.setCentralWidget(self.centralwidget)
@@ -379,26 +365,11 @@ class PyPSADiagGUI(object):
     def refreshTheme(self):
         apply_theme(self.app, self.themeMode)
         self.themeRefresh.stop()
-        self.applyThemeStyles()
         self.translateSidePanel()
         for treeView in self.centralwidget.findChildren(EcuZoneTreeView):
             for index in range(treeView.count()):
                 refresh_zone_row_colors(treeView.widget(index))
         refresh_widget_colors(self.app)
-
-    def applyThemeStyles(self):
-        previousStyle = self._zoneFileButtonStyle
-        self._zoneFileButtonStyle = _ZoneFileButtonStyle(
-            self.app.style().objectName(), self.openZoneFile, self.ecuComboBox,
-        )
-        self.openZoneFile.setStyle(self._zoneFileButtonStyle)
-        if previousStyle is not None:
-            previousStyle.deleteLater()
-        self.mainMenu.setStyleSheet(navigation_bar_style("QMenuBar", "QMenuBar::item", item_divider=False))
-        self.readZone.setStyleSheet(accent_button_style())
-        cardStyle = panel_style()
-        for panel in (self.connectionBox, self.csvFileBox, self.logBox):
-            panel.setStyleSheet(cardStyle)
 
     @Slot()
     def statusbarMessageChanged(self, message):
@@ -429,9 +400,9 @@ class PyPSADiagGUI(object):
                 action.setChecked(True)
 
     def translateGUI(self):
-        self.csvFileBox.setTitle(i18n().tr("File"))
-        self.connectionBox.setTitle(i18n().tr("Connection"))
-        self.logBox.setTitle(i18n().tr("Diagnostic Log"))
+        self.filePanel.set_title(i18n().tr("File"))
+        self.connectionPanel.set_title(i18n().tr("Connection"))
+        self.logPanel.set_title(i18n().tr("Diagnostic Log"))
         self.sendCommand.setText(i18n().tr("Send Command"))
         self.ConnectPort.setText(i18n().tr("Connect"))
         self.SearchConnectPort.setText(i18n().tr("Search"))
@@ -456,8 +427,7 @@ class PyPSADiagGUI(object):
         self.themeActions["dark"].setText(i18n().tr("Dark"))
 
     def translateSidePanel(self):
-        margins = self.fileLayout.contentsMargins()
-        fileWidth = SIDE_PANEL_WIDTH - margins.left() - margins.right()
+        fileWidth = self.filePanel.content_width()
         fileButtonWidth = (fileWidth - self.fileLayout.horizontalSpacing()) // 2
         zoneButtonWidth = (SIDE_PANEL_WIDTH - self.zoneButtons.spacing()) // 2
         set_wrapped_text(self.openCSVFile, i18n().tr("Open CSV File"), fileButtonWidth)
@@ -466,8 +436,8 @@ class PyPSADiagGUI(object):
         self.setCurrentCSVFile(self.currentCSVLabel.toolTip())
         set_wrapped_text(self.readZone, i18n().tr("Read"), zoneButtonWidth)
         set_wrapped_text(self.writeZone, i18n().tr("Write"), zoneButtonWidth)
+        self.updateZoneFileButton()
         for button, text in (
-            (self.openZoneFile, i18n().tr("Open Zone File")),
             (self.flashEcu, i18n().tr("Flash CAL/ULP")),
             (self.rebootEcu, i18n().tr("Reboot ECU")),
             (self.readEcuFaults, i18n().tr("Read ECU Faults") + " " + i18n().tr("(DTC)")),
@@ -477,13 +447,20 @@ class PyPSADiagGUI(object):
         ):
             set_wrapped_text(button, text, SIDE_PANEL_WIDTH)
 
+    def updateZoneFileButton(self):
+        button = self.openZoneFile
+        set_wrapped_text(button, i18n().tr("Open Zone File"), SIDE_PANEL_WIDTH)
+        extra_lines = button.text().count("\n")
+        control_height = self.ecuComboBox.sizeHint().height()
+        button.setFixedHeight(control_height + extra_lines * button.fontMetrics().lineSpacing())
+
     def setRecentZoneFiles(self, paths):
         self.recentZoneFiles = paths
         self.openZoneFile.setMenu(self.recentZoneMenu if paths else None)
         popup = (QToolButton.ToolButtonPopupMode.MenuButtonPopup if paths
                  else QToolButton.ToolButtonPopupMode.DelayedPopup)
         self.openZoneFile.setPopupMode(popup)
-        set_wrapped_text(self.openZoneFile, i18n().tr("Open Zone File"), SIDE_PANEL_WIDTH)
+        self.updateZoneFileButton()
 
     def populateRecentZoneMenu(self):
         menu = self.recentZoneMenu

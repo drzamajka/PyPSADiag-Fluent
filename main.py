@@ -32,8 +32,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Slot, QIODevice, QTranslator, QEventLoop, QSaveFile, QSettings
 from PySide6.QtWidgets import (QApplication, QMainWindow, QFileDialog, QMessageBox,
                                QDialog, QVBoxLayout, QLabel, QPushButton, QHBoxLayout,
-                               QPlainTextEdit, QGroupBox, QGridLayout)
-from PySide6.QtGui import QFont, QGuiApplication
+                               QPlainTextEdit, QGridLayout)
+from PySide6.QtGui import QFont, QGuiApplication, QIcon
 from PySide6.QtCore import QTimer
 
 from PyPSADiagGUI import PyPSADiagGUI
@@ -50,7 +50,8 @@ from DecodeCalUlpFile import DecodeCalUlpFile
 from DiagnosticAdapter import DiagnosticAdapter
 from BluetoothAdapter import BluetoothAdapter
 from EcuKeyBruteforce import BruteforceWorker
-from Theme import set_status_style
+from SectionPanel import SectionPanel
+from Theme import FlatPopups, set_status_style
 
 SERIAL_PORT_INTERFACES = ("serial", "bluetooth")
 RECENT_ZONE_FILES_LIMIT = 6
@@ -194,7 +195,6 @@ class EcuKeyBruteforceDialog(QDialog):
         layout.addWidget(targetLabel)
 
         # Status block
-        statusBox = QGroupBox("Status")
         statusGrid = QGridLayout()
         self.candidatesLabel = QLabel("65536")
         self.roundLabel = QLabel("0")
@@ -210,8 +210,7 @@ class EcuKeyBruteforceDialog(QDialog):
         statusGrid.addWidget(QLabel("Elapsed:"),     1, 0); statusGrid.addWidget(self.elapsedLabel,    1, 1)
         statusGrid.addWidget(QLabel("Confirmed:"),   1, 2); statusGrid.addWidget(self.confirmedLabel,  1, 3)
         statusGrid.addWidget(self.resultLabel,       2, 0, 1, 6)
-        statusBox.setLayout(statusGrid)
-        layout.addWidget(statusBox)
+        layout.addWidget(SectionPanel(statusGrid, "Status"))
 
         # Log block
         self.logEdit = QPlainTextEdit()
@@ -1552,9 +1551,21 @@ class MainWindow(QMainWindow):
 
 
 if __name__ == "__main__":
+  if sys.platform == "win32":
+    import WindowsTaskbar
+
+    WindowsTaskbar.set_process_app_id()
+
+  script_path = Path(__file__).resolve()
+  QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
   app = QApplication(sys.argv)
+  popup_style = FlatPopups(app)
+  app.installEventFilter(popup_style)
+  app.setWindowIcon(QIcon(str(script_path.parent / "extras" / "linux" / "icon.png")))
 
   window = MainWindow(app)
+  if sys.platform == "win32" and not getattr(sys, "frozen", False):
+    WindowsTaskbar.set_source_window_icon(app, window, script_path)
   window.show()
 
   sys.exit(app.exec())

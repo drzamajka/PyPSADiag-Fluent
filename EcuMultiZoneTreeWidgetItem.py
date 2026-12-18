@@ -20,6 +20,7 @@
 """
 
 from PySide6.QtCore import Qt, Slot
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QTreeWidgetItem, QTreeWidget
 
 from EcuZoneLineEdit import EcuZoneLineEdit
@@ -37,9 +38,13 @@ class EcuMultiZoneTreeWidgetItem(QTreeWidgetItem):
     integrity = True
     selfUpdate = False
     def __init__(self, parent: QTreeWidget, row: int, zone: str, description: str, zoneObject: dict):
-        super(EcuMultiZoneTreeWidgetItem, self).__init__(parent, [zone.upper(), str("** " + i18n().tr(description) + " **")])
+        label = i18n().tr(description)
+        super(EcuMultiZoneTreeWidgetItem, self).__init__(parent, [zone.upper(), label])
         parent.insertTopLevelItem(row, self)
-        self.setToolTip(1, i18n().tr(description))
+        heading_font = self.font(1)
+        heading_font.setWeight(QFont.Weight.DemiBold)
+        self.setFont(1, heading_font)
+        self.setToolTip(1, label)
         self.zoneObject = zoneObject
         self.zone = zone.upper()
         self.zoneDescription = description

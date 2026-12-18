@@ -29,6 +29,8 @@ else:
 
 # resource files
 added_files = [
+    ('extras/linux/icon.png', 'extras/linux'),  # Shared Qt window icon
+    ('extras/controls/*.png', 'extras/controls'),
     ('csv/*.csv', 'csv'),
     ('data/*.json', 'data'),
     ('json/*', 'json'),

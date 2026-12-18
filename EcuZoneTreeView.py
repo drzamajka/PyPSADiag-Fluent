@@ -20,7 +20,8 @@
 """
 
 from PySide6.QtCore import Qt, Slot, QEvent, QSize, QPoint
-from PySide6.QtWidgets import QSizePolicy, QMenu, QTabWidget, QTreeWidget, QTabBar, QStyle, QStylePainter, QStyleOptionTab
+from PySide6.QtWidgets import (QHeaderView, QSizePolicy, QMenu, QTabWidget, QTreeWidget,
+                               QTabBar, QStyle, QStylePainter, QStyleOptionTab)
 from PySide6.QtGui import QPaintEvent, QPalette
 
 from EcuZoneLineEdit import EcuZoneLineEdit
@@ -191,7 +192,6 @@ class EcuZoneTreeViewWidget(QTreeWidget):
         self.setSelectionMode(QTreeWidget.NoSelection)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAlternatingRowColors(True)
-        self.setWordWrap(True)
         self.setAutoScroll(False)
         rowCount = 0
         itemReadOnly = False
@@ -263,9 +263,24 @@ class EcuZoneTreeViewWidget(QTreeWidget):
                     widgetItem = EcuZoneLineEdit(self, zoneObject, itemReadOnly)
                     root.addItem(self, widgetItem)
 
-        self.setColumnWidth(0, 70)
-        self.setColumnWidth(1, 320)
-        self.setColumnWidth(2, 240)
+        header = self.header()
+        header.setResizeContentsPrecision(-1)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+
+    def sizeHintForColumn(self, column):
+        width = super().sizeHintForColumn(column)
+        if column != 1 or width < 0:
+            return width
+
+        header = self.header()
+        zone_width = max(header.sectionSizeHint(0), super().sizeHintForColumn(0))
+        available = self.viewport().width() - zone_width
+        # Reserve room for the visible editors without letting one long option dominate the view.
+        options_width = max(header.sectionSizeHint(2), min(super().sizeHintForColumn(2), available // 2))
+        return min(width, max(header.sectionSizeHint(1), available - options_width))
 
     def markItemAsRootLevel(self, item):
         set_zone_row_state(item, "group")
