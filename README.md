@@ -28,22 +28,6 @@ Currently supporting:
 What I would like to support:
 - More ECU JSON Files
 
-Need Help?
--------
-If you need some help, try to look at the [Wiki](https://github.com/Barracuda09/PyPSADiag/wiki)
-
-
-Help the Project
--------
-Help in any way is appreciated, just send me an email with anything you can
-contribute to the project, like:
-- More ECU JSON Files
-- Python coding
-- GUI design
-- ideas / feature requests
-- test reports
-- spread the word!
-
 Use of VCI Interface Support
 -----
 - Install [python-3.13.12-embed-win32](https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-win32.zip) to C:\python\python32
@@ -137,17 +121,6 @@ Only for translation corrections use this:
 Start PyPSADiag with a specific language:
 - `python main.py --lang nl` --> Run with nl language
 
-Support the original project
-------
+## License
 
-The donation link below supports Marc Postema, the author of the original PyPSADiag.
-
-| PayPal |
-|-------|
-|  [![PayPal](https://img.shields.io/badge/donate-PayPal-blue.svg)](https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=H9AX9N7HWSWXE&item_name=PSADiag&item_number=PSADiag&currency_code=EUR&bn=PP%2dDonationsBF%3abtn_donateCC_LG%2egif%3aNonHosted) |
-
-Upstream contact
--------
-To contact the original PyPSADiag author, email:
-
-    mpostema09 -at- gmail.com
+See [LICENSE.txt](LICENSE.txt) for the GNU General Public License.
