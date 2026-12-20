@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QGridLayout,
     QSplitter, QStatusBar, QStyle, QStyleOptionButton,
     QStyleOptionMenuItem, QStyleOptionToolButton, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
+from AppPaths import CONFIG_DIR
 from EcuZoneTreeView  import EcuZoneTreeView
 from HistoryLineEdit import HistoryLineEdit
 from SectionPanel import SectionPanel
@@ -377,7 +378,7 @@ class PyPSADiagGUI(object):
             self.statusbar.showMessage(self.statusbarText)
 
     def setupLanguages(self, lang_code: str):
-        languagesPath = os.path.join(self.currentDir, "i18n", "Languages.json")
+        languagesPath = CONFIG_DIR / "i18n/Languages.json"
         flagsPath = os.path.join(self.currentDir, "i18n", "flags")
 
         # Read the languages from json file

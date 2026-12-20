@@ -21,6 +21,7 @@
 
 import json, os
 
+from AppPaths import CONFIG_DIR
 from i18n import i18n
 from SpreadsheetDialog  import SpreadsheetDialog
 
@@ -31,7 +32,7 @@ class ParseDTC():
 
     @classmethod
     def __openDTCFileTranslated(cls, dtcFilePath: str):
-        fileName = os.path.join(os.path.dirname(__file__), dtcFilePath)
+        fileName = CONFIG_DIR / dtcFilePath
         dtcDict = {}
         if os.path.isfile(fileName):
             file = open(fileName, 'r', encoding='utf-8')
@@ -45,8 +46,7 @@ class ParseDTC():
     @classmethod
     def parse(cls, dtc: str, dtcFilePath: str):
         letterMap = {0: 'P', 1: 'C', 2: 'B', 3: 'U'}
-        fileName = os.path.join(os.path.dirname(__file__), "data/DTCFailureType.json")
-        dtcFailureTypes = cls.__openDTCFileTranslated(fileName);
+        dtcFailureTypes = cls.__openDTCFileTranslated("data/DTCFailureType.json");
         dtcExplanations = cls.__openDTCFileTranslated(dtcFilePath);
         dtcList = []
         if dtc[:4] == "5902":

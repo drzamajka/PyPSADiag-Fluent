@@ -20,11 +20,11 @@
 """
 
 import json
-import os
 from PySide6.QtGui import QKeyEvent, QRegularExpressionValidator, QIntValidator, QDoubleValidator
 from PySide6.QtCore import Qt, QEvent, Slot, QRegularExpression, QLocale
 from PySide6.QtWidgets import QLineEdit
 
+from AppPaths import CONFIG_DIR
 from Theme import set_zone_editor_state
 
 
@@ -370,13 +370,13 @@ class EcuZoneLineEdit(QLineEdit):
                 if "zi_cal" == self.zoneObject["type"]:
                     txt = "96" + txt + "80"
                 elif "zi_tool" == self.zoneObject["type"]:
-                    file = open(os.path.join(os.path.dirname(__file__), "data/ToolType.json"), 'r', encoding='utf-8')
+                    file = open(CONFIG_DIR / "data/ToolType.json", 'r', encoding='utf-8')
                     jsonFile = file.read()
                     tooltypeList = json.loads(jsonFile.encode("utf-8"))
                     if txt in tooltypeList:
                         txt = tooltypeList[str(txt)]
                 elif "zi_sup" == self.zoneObject["type"]:
-                    file = open(os.path.join(os.path.dirname(__file__), "data/ECU_SUPPLIERS.json"), 'r', encoding='utf-8')
+                    file = open(CONFIG_DIR / "data/ECU_SUPPLIERS.json", 'r', encoding='utf-8')
                     jsonFile = file.read()
                     supplierList = json.loads(jsonFile.encode("utf-8"))
                     if txt in supplierList:

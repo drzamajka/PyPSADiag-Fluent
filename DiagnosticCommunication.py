@@ -22,10 +22,10 @@
 import time, datetime
 import queue
 import json
-import os
 from PySide6.QtCore import Qt, QThread, Signal, QEventLoop
 from PySide6.QtWidgets import QApplication, QTextEdit
 
+from AppPaths import CONFIG_DIR
 from SeedKeyAlgorithm import SeedKeyAlgorithm
 from CalcCRC16X25 import CalcCRC16X25
 from i18n import i18n
@@ -126,7 +126,7 @@ class DiagnosticCommunication(QThread):
         #print(reply)
 
     def __openErrorResponseTranslated(self):
-        fileName = os.path.join(os.path.dirname(__file__), "data/ErrorResponse.json")
+        fileName = CONFIG_DIR / "data/ErrorResponse.json"
         with open(fileName, 'r', encoding='utf-8') as file:
             responseList = json.load(file)
         # Build translated Error Dictionary

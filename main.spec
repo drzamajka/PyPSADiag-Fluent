@@ -1,12 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import argparse
 import os
 import platform
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--windows-onedir", action="store_true", help="Build the portable Windows GUI package")
+options = parser.parse_args()
 
 # general
 program_name = "PyPSADiag"
 root_dir = os.path.abspath(os.getcwd())
 platform_name = platform.system().lower()
+windows_onedir = platform_name == "windows" and options.windows_onedir
 extras_dir = os.path.join(root_dir, "extras")
 
 
@@ -21,7 +29,7 @@ elif platform_name == "linux":
 elif platform_name == "windows":
     icon_path = os.path.join(extras_dir, "windows", "icon.ico")
     program_file = f"{program_name}.exe"
-    console_mode = True    # keep console for debug on Windows
+    console_mode = not windows_onedir
 else:
     icon_path = None
     program_file = program_name
@@ -31,14 +39,31 @@ else:
 added_files = [
     ('extras/linux/icon.png', 'extras/linux'),  # Shared Qt window icon
     ('extras/controls/*.png', 'extras/controls'),
-    ('csv/*.csv', 'csv'),
-    ('data/*.json', 'data'),
-    ('json/*', 'json'),
-    ('simu/*', 'simu'),
-    ('i18n/Languages.json', 'i18n'),
     ('i18n/flags/*', 'i18n/flags'),
     ('i18n/translations/*', 'i18n/translations'),
 ]
+
+if windows_onedir:
+    defaults = Path(workpath) / "default-config.zip"
+    defaults.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(defaults, "w", ZIP_DEFLATED) as archive:
+        for directory in ("data", "json", "simu"):
+            for path in sorted(Path(directory).rglob("*")):
+                if path.is_file() and (path.suffix.lower() in {".json", ".csv"} or not path.suffix):
+                    archive.write(path)
+        for path in sorted(Path("csv").glob("*.csv")):
+            archive.write(path)
+        archive.write("i18n/Languages.json")
+    added_files.append((str(defaults), "."))
+else:
+    added_files += [
+        ('csv/*.csv', 'csv'),
+        ('data/*.json', 'data'),
+        ('data/dtc/*.json', 'data/dtc'),
+        ('json/*', 'json'),
+        ('simu/*', 'simu'),
+        ('i18n/Languages.json', 'i18n'),
+    ]
 
 if platform_name == "windows":
     added_files += [ ('VCIBridge.py', './') ]
@@ -70,9 +95,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
     exclude_binaries=True,
-    name=program_name,
+    name=f"{program_name}-windows" if windows_onedir else program_name,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False if platform_name == "windows" else True,  # disable strip on Windows

@@ -21,6 +21,7 @@
 
 import os, sys, json
 
+from AppPaths import CONFIG_DIR
 from CalcCRC16X25 import CalcCRC16X25
 
 class DecodeCalUlpFile():
@@ -177,7 +178,7 @@ class DecodeCalUlpFile():
 
                             self.familiesMUX = line[ 8:10]
 
-                            file = open(os.path.join(os.path.dirname(__file__), "data/ECU_FAMILIES.json"), 'r', encoding='utf-8')
+                            file = open(CONFIG_DIR / "data/ECU_FAMILIES.json", 'r', encoding='utf-8')
                             jsonFile = file.read()
                             familiesList = json.loads(jsonFile.encode("utf-8"))
                             familiesTXT = "Unknown"
@@ -206,7 +207,7 @@ class DecodeCalUlpFile():
                             self.softEdition = line[24:28]
                             self.calNumber = line[28:34]
 
-                            file = open(os.path.join(os.path.dirname(__file__), "data/ECU_SUPPLIERS.json"), 'r', encoding='utf-8')
+                            file = open(CONFIG_DIR / "data/ECU_SUPPLIERS.json", 'r', encoding='utf-8')
                             jsonFile = file.read()
                             supplierList = json.loads(jsonFile.encode("utf-8"))
                             supplierTXT = "Unknown"

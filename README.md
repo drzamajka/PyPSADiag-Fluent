@@ -92,6 +92,20 @@ To preview the interface with the built-in simulator, run `python main.py --simu
 
 To build a local package, run `python -m PyInstaller main.spec` and look in `dist`.
 
+To build the portable Windows package from the repository root, run `python build_windows.py`
+after installing the requirements. The output is `dist/PyPSADiag`.
+
+- `PyPSADiag-windows.exe` opens the application window.
+- `_internal/` holds the libraries and the default configuration archive.
+- `config/` is created on first launch and stores editable files in `json/`, `data/`, `simu/`,
+  `i18n/`, and `csv/`. Automatic CSV backups are stored in `config/csv/backups/`.
+
+To update, close the application and extract the new package into the same location, allowing
+Windows to replace the application files. On first launch of a different version, the application
+overwrites the files it ships at their matching paths in `config/`. Files you add under other
+names, including backups, stay in place. Relaunching the same version preserves your edits.
+The Windows workflow uses the version entered when you run it. Local builds use `version.py`.
+
 After opening the app, select **Open Zone File** to load an ECU configuration, choose your adapter in **Connection**, and use **Connect** and **Read**. **Write** saves zone values to the ECU. Always check the values before writing.
 
 - On MacOs app bundle will be blocked  because it’s unsigned.

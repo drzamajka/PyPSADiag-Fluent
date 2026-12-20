@@ -54,6 +54,7 @@ class VCIAdapter(QObject):
             return True
 
         try:
+            creation_flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             # Try py launcher first (preferred method)
             try:
                 # Test if py -3-32 works
@@ -61,6 +62,7 @@ class VCIAdapter(QObject):
                     ["py", "-3-32", "--version"],
                     capture_output=True,
                     text=True,
+                    creationflags=creation_flags,
                     timeout=5
                 )
                 if test_result.returncode == 0:
@@ -128,6 +130,7 @@ class VCIAdapter(QObject):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                creationflags=creation_flags,
                 cwd=os.path.dirname(os.path.abspath(__file__)),
                 bufsize=0
             )

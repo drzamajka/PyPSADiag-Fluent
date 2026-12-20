@@ -1,4 +1,4 @@
-name: Windows Build
+name: Windows Build and Release
 
 on:
   workflow_dispatch:
@@ -14,6 +14,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      archive: ${{ steps.version.outputs.archive }}
 
     steps:
       - name: Checkout repository
@@ -27,37 +30,34 @@ jobs:
       - name: Resolve build version
         id: version
         shell: python
+        env:
+          WINDOWS_RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           import os
           import re
+          import subprocess
           from pathlib import Path
-          from runpy import run_path
 
-          version_file = Path("version.py")
-          version = run_path(str(version_file))["VERSION"]
-          if version == "source":
-              revision = os.environ["GITHUB_SHA"][:7]
-              version = f"dev.{os.environ['GITHUB_RUN_NUMBER']}.{revision}"
-              version_file.write_text(f"VERSION = {version!r}\n", encoding="utf-8")
-
+          version = os.environ["WINDOWS_RELEASE_VERSION"]
           if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", version):
               raise SystemExit(f"Invalid build version: {version!r}")
+          subprocess.run(["git", "check-ref-format", f"refs/tags/{version}"], check=True)
 
+          Path("version.py").write_text(f"VERSION = {version!r}\n", encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"version={version}", file=output)
               print(f"archive=PyPSADiag-Windows-{version}.zip", file=output)
 
       - name: Install build dependencies
         run: python -m pip install -r requirements.txt
 
       - name: Build Windows executable
-        run: python -m PyInstaller main.spec
+        run: python build_windows.py
 
       - name: Archive Windows package
         env:
           WINDOWS_ARCHIVE: ${{ steps.version.outputs.archive }}
-        run: |
-          Rename-Item -LiteralPath 'dist/PyPSADiag/PyPSADiag.exe' -NewName 'PyPSADiag-windows.exe'
-          tar -a -c -f "$env:WINDOWS_ARCHIVE" -C dist PyPSADiag
+        run: tar -a -c -f "$env:WINDOWS_ARCHIVE" -C dist PyPSADiag/PyPSADiag-windows.exe PyPSADiag/_internal
 
       - name: Upload Windows ZIP
         uses: actions/upload-artifact@v7
@@ -65,3 +65,46 @@ jobs:
           path: ${{ steps.version.outputs.archive }}
           archive: false
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Windows ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.archive }}
+          skip-decompress: true
+
+      - name: Publish GitHub release
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          WINDOWS_ARCHIVE: ${{ needs.build.outputs.archive }}
+        run: |
+          import os
+          import subprocess
+
+          repo = f"repos/{os.environ['GH_REPO']}"
+          version = os.environ["RELEASE_VERSION"]
+          archive = os.environ["WINDOWS_ARCHIVE"]
+          build_sha = os.environ["GITHUB_SHA"]
+          tags = subprocess.check_output(
+              ["gh", "api", f"{repo}/git/matching-refs/tags/{version}", "--jq", ".[].ref"], text=True
+          ).splitlines()
+          if f"refs/tags/{version}" in tags:
+              tag_sha = subprocess.check_output(
+                  ["gh", "api", f"{repo}/commits/tags/{version}", "--jq", ".sha"], text=True
+              ).strip()
+              if tag_sha != build_sha:
+                  raise SystemExit(f"Tag {version} points to {tag_sha}, but the build used {build_sha}.")
+
+          subprocess.run(
+              ["gh", "release", "create", version, archive, "--target", build_sha, "--generate-notes"],
+              check=True,
+          )

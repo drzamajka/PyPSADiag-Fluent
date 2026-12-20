@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QFileDialog, QMessageB
 from PySide6.QtGui import QFont, QGuiApplication, QIcon
 from PySide6.QtCore import QTimer
 
+from AppPaths import CONFIG_DIR, prepare_config
 from PyPSADiagGUI import PyPSADiagGUI
 import FileLoader
 from ParseDTC import ParseDTC
@@ -340,7 +341,7 @@ class MainWindow(QMainWindow):
     def __init__(self, app: QApplication):
         super(MainWindow, self).__init__()
         self.app = app
-        self._csvDirectory = Path(__file__).resolve().parent / "csv"
+        self._csvDirectory = CONFIG_DIR / "csv"
         self._zoneFileStem = "zones"
         self._lastReadBackupName = None
         self._readingZones = False
@@ -827,7 +828,10 @@ class MainWindow(QMainWindow):
             self.writeToOutputView(i18n().tr("No data to save as CSV"))
             return
 
-        path = str(self._csvDirectory / (self._lastReadBackupName or self._csvFilename()))
+        directory = self._csvDirectory
+        if not directory.is_dir():
+            directory = Path.home()
+        path = str(directory / (self._lastReadBackupName or self._csvFilename()))
         fileName = QFileDialog.getSaveFileName(self, i18n().tr("Save CSV Zone File"), path, i18n().tr("CSV Files") + "(*.csv)")
         if fileName[0] == "":
             return
@@ -875,7 +879,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def openZoneFile(self):
-        path = os.path.join(os.path.dirname(__file__), "json")
+        path = str(CONFIG_DIR / "json")
         filename, _ = QFileDialog.getOpenFileName(self, i18n().tr("Open JSON Zone File"), path, i18n().tr("JSON Files") + "(*.json)")
         if filename:
             self.loadZoneFile(filename)
@@ -894,7 +898,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(i18n().tr("Not correct JSON file"))
 
             if "include_zone_object" in ecuObjectList:
-                includeZonePath = os.path.join(os.path.dirname(__file__), ecuObjectList["include_zone_object"])
+                includeZonePath = os.path.join(CONFIG_DIR, ecuObjectList["include_zone_object"])
                 if os.path.exists(includeZonePath):
                     with open(includeZonePath, encoding="utf-8") as includeZoneFile:
                         ecuObjectList["zones"].update(json.load(includeZoneFile))
@@ -1559,6 +1563,12 @@ if __name__ == "__main__":
   script_path = Path(__file__).resolve()
   QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
   app = QApplication(sys.argv)
+  try:
+    prepare_config()
+  except OSError as error:
+    QMessageBox.critical(None, "PyPSADiag", str(error))
+    sys.exit(1)
+
   popup_style = FlatPopups(app)
   app.installEventFilter(popup_style)
   app.setWindowIcon(QIcon(str(script_path.parent / "extras" / "linux" / "icon.png")))
